@@ -237,6 +237,8 @@ class RoleService:
 
         # Step 7: Commit changes and return the updated role
         async with self.session.begin_nested():
+            await self.session.flush()
+            await self.session.refresh(role)
             return await self.get_role_by_id(role_id=role_id)
 
     async def get_all_roles(

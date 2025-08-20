@@ -30,6 +30,7 @@ from apps.modules.models.modules import Modules
 from apps.permissions.models.permissions import Permissions
 from apps.clients.models.clients import Clients
 from apps.media.models.media import Media
+from apps.system_audit_trial.models.system_audit_trial import AuditSession, AuditFieldChange
 
 __all__ = [
     "Base",
@@ -59,4 +60,6 @@ __all__ = [
     "CaseNumberConfiguration",
     "CaseNumberComponent",
     "CaseSequenceTracker",
+    "AuditSession",
+    "AuditFieldChange",
 ]

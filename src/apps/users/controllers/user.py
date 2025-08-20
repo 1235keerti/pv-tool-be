@@ -1,15 +1,19 @@
 """Controller for user."""
 
+from datetime import datetime
 import logging
 from typing import Annotated
 
 from authlib.integrations.base_client.errors import OAuthError
 from fastapi import APIRouter, Body, Depends, Path, Query, Request, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from fastapi_pagination import Page, Params
+from sqlalchemy.future import select
 
 from apps.users.constants import UserSortBy
 from apps.users.models.user import Users
+from apps.clients.models.clients import Clients
+from apps.roles.models.roles import Roles
 from apps.users.schemas.request import (
     AssignUserClientsRequest,
     CreateUserRequest,
@@ -30,6 +34,9 @@ from constants.config import MICROSOFT_GENERATE_CODE_SCOPE
 from core.types import Providers
 from core.utils.schema import BaseResponse, SuccessResponse
 from core.utils.sso_client import SSOOAuthClient
+from apps.system_audit_trial.constants import AuditLogModule
+from apps.system_audit_trial.services import SystemAuditTrialService
+from core.db import async_session
 
 router = APIRouter(prefix="/users", tags=["User"])
 
@@ -218,9 +225,11 @@ async def get_self(
     dependencies=[Depends(permission_required(["user"], ["user-management"]))],
 )
 async def create_user(
+    request: Request,
     body: Annotated[CreateUserRequest, Body()],
     service: Annotated[UserService, Depends()],
     user: Annotated[tuple[Users, str], Depends(current_user)],
+    audit_service: Annotated[SystemAuditTrialService, Depends()],
 ) -> BaseResponse[CreateUserResponse]:
     """
     Creates a new user with basic information.
@@ -240,11 +249,27 @@ async def create_user(
 
     """
 
-    return BaseResponse(
-        data=await service.create_user(
-            **body.model_dump(), user_id=user.get("user").id
-        )
+    result = await service.create_user(
+        **body.model_dump(), user_id=user.get("user").id
     )
+
+    # Create audit trail for user creation (with error handling)
+    try:
+        await audit_service.create_audit_trail(
+            request=request,
+            from_user_id=user.get("user").id,
+            to_user_id=result.id,
+            module_name=AuditLogModule.USERS,
+            old_data=None,
+            new_data=body.model_dump(),
+            reason="",
+            record_name=f"{body.first_name} {body.last_name}"
+        )
+    except Exception as e:
+        # Log the audit trail error but don't fail the main operation
+        logger.error(f"Failed to create audit trail for user creation: {str(e)}")
+
+    return BaseResponse(data=result)
 
 
 @router.put(
@@ -255,10 +280,12 @@ async def create_user(
     dependencies=[Depends(permission_required(["user"], ["user-management"]))],
 )
 async def update_user(
+    request: Request,
     user: Annotated[tuple[Users, str], Depends(current_user)],
     body: Annotated[UpdateUserRequest, Body()],
     user_id: Annotated[str, Path()],
     service: Annotated[UserService, Depends()],
+    audit_service: Annotated[SystemAuditTrialService, Depends()],
 ) -> BaseResponse[UpdateUserResponse]:
     """
     Updates the information of a specific user by their ID.
@@ -281,14 +308,41 @@ async def update_user(
 
     """
 
-    return BaseResponse(
-        data=await service.update_user(
-            user_id=user_id, **body.model_dump(), current_user_id=user.get("user").id
-        )
+    # Get existing user data for audit comparison
+    existing_user = await service.get_user_by_id(
+        client_id=user.get("client_id"), user_id=user_id
+    )
+    old_data = {
+        "first_name": existing_user.first_name,
+        "last_name": existing_user.last_name,
+        "phone": existing_user.phone,
+        "email": existing_user.email,
+    }
+
+    result = await service.update_user(
+        user_id=user_id, **body.model_dump(), current_user_id=user.get("user").id
     )
 
+    # Create audit trail for user update (with error handling)
+    try:
+        await audit_service.create_audit_trail(
+            request=request,
+            from_user_id=user.get("user").id,
+            to_user_id=result.id,
+            module_name=AuditLogModule.USERS,
+            old_data=old_data,
+            new_data=body.model_dump(),
+            reason=body.reason,
+            record_name=f"{body.first_name or existing_user.first_name} {body.last_name or existing_user.last_name}"
+        )
+    except Exception as e:
+        # Log the audit trail error but don't fail the main operation
+        logger.error(f"Failed to create audit trail for user update: {str(e)}")
 
-@router.post(
+    return BaseResponse(data=result)
+
+
+@router.put(
     "/{user_id}/assign-clients",
     status_code=status.HTTP_200_OK,
     name="Assign clients to user",
@@ -296,10 +350,12 @@ async def update_user(
     dependencies=[Depends(permission_required(["user"], ["user-management"]))],
 )
 async def assign_user_clients(
+    request: Request,
     user: Annotated[tuple[Users, str], Depends(current_user)],
     body: Annotated[AssignUserClientsRequest, Body()],
     user_id: Annotated[str, Path()],
     service: Annotated[UserService, Depends()],
+    audit_service: Annotated[SystemAuditTrialService, Depends()],
 ) -> BaseResponse[AssignUserClientsResponse]:
     """
     Assigns clients, roles, and user types to a user.
@@ -318,13 +374,62 @@ async def assign_user_clients(
 
     """
 
-    return BaseResponse(
-        data=await service.assign_user_clients(
-            user_id=user_id,
-            assignments=body.assignments,
-            current_user_id=user.get("user").id,
-        )
+    # Get existing user data for audit comparison
+    existing_user = await service.get_user_by_id(
+        client_id=user.get("client_id"), user_id=user_id
     )
+    
+    # Build old_data with existing assignments
+    old_data = {"assignments": []}
+    if existing_user.assigns:
+        for assign in existing_user.assigns:
+            if assign.role and assign.client:
+                old_data["assignments"].append({
+                    "client_name": assign.client.name,
+                    "role_name": assign.role.name
+                })
+
+    result = await service.assign_user_clients(
+        user_id=user_id,
+        assignments=body.assignments,
+        current_user_id=user.get("user").id,
+    )
+
+    # Build new_data with updated assignments
+    new_data = {"assignments": []}
+    
+    for assignment in body.assignments:
+        async with async_session() as session:
+            client_stmt = select(Clients).where(Clients.id == assignment.client_id)
+            client_result = await session.execute(client_stmt)
+            client = client_result.scalars().first().name
+            
+            role_stmt = select(Roles).where(Roles.id == assignment.role_id)
+            role_result = await session.execute(role_stmt)
+            role = role_result.scalars().first().name
+            
+            new_data["assignments"].append({
+                "client_name": client,
+                "role_name": role
+            })
+
+    # Create audit trail for user client assignment (with error handling)
+    try:
+        await audit_service.create_audit_trail(
+            request=request,
+            from_user_id=user.get("user").id,
+            to_user_id=user_id,
+            module_name=AuditLogModule.USERS,
+            old_data=old_data,
+            new_data=new_data,
+            reason="Client assignments updated",
+            record_name=f"{existing_user.first_name} {existing_user.last_name}"
+        )
+    except Exception as e:
+        # Log the audit trail error but don't fail the main operation
+        logger.error(f"Failed to create audit trail for user client assignment: {str(e)}")
+
+    return BaseResponse(data=result)
 
 
 @router.patch(
@@ -335,9 +440,11 @@ async def assign_user_clients(
     dependencies=[Depends(permission_required(["user"], ["user-management"]))],
 )
 async def change_user_status(
+    request: Request,
     user: Annotated[tuple[Users, str], Depends(current_user)],
     user_id: Annotated[str, Path()],
     service: Annotated[UserService, Depends()],
+    audit_service: Annotated[SystemAuditTrialService, Depends()],
 ) -> BaseResponse[UserStatusResponse]:
     """
     Toggles the active status of a user by their ID.
@@ -354,9 +461,33 @@ async def change_user_status(
 
     """
 
-    return BaseResponse(
-        data=await service.change_user_status(user_id=user_id, current_user_id=user.get("user").id)
+    # Get existing user data for audit comparison
+    existing_user = await service.get_user_by_id(
+        client_id=user.get("client_id"), user_id=user_id
     )
+    old_data = {
+        "is_active": existing_user.is_active
+    }
+
+    result = await service.change_user_status(user_id=user_id, current_user_id=user.get("user").id)
+
+    # Create audit trail for user status change (with error handling)
+    try:
+        await audit_service.create_audit_trail(
+            request=request,
+            from_user_id=user.get("user").id,
+            to_user_id=user_id,
+            module_name=AuditLogModule.USERS,
+            old_data=old_data,
+            new_data={"is_active": not old_data.get("is_active", False), "reason": "Status changed"},
+            reason="Status changed",
+            record_name=f"{existing_user.first_name} {existing_user.last_name}"
+        )
+    except Exception as e:
+        # Log the audit trail error but don't fail the main operation
+        logger.error(f"Failed to create audit trail for user status change: {str(e)}")
+
+    return BaseResponse(data=result)
 
 
 @router.get(
@@ -449,4 +580,67 @@ async def get_user_by_id(
         data=await service.get_user_by_id(
             client_id=user.get("client_id"), user_id=user_id
         )
+    )
+
+
+@router.get(
+    "/users/export",
+    status_code=status.HTTP_200_OK,
+    name="Export users",
+    operation_id="export-users",
+    dependencies=[Depends(permission_required(["user"], ["user-management"]))],
+)
+async def export_users(
+    service: Annotated[UserService, Depends()],
+    user: Annotated[tuple[Users, str], Depends(current_user)],
+    user_ids: Annotated[list[str] | None, Query()] = None,
+    search: Annotated[str | None, Query()] = None,
+    role: Annotated[str | None, Query()] = None,
+    client: Annotated[str | None, Query()] = None,
+    is_active: Annotated[bool | None, Query()] = None,
+    sortby: Annotated[UserSortBy | None, Query()] = None,
+) -> StreamingResponse:
+    """
+    Export users to PDF format with optional filters.
+    
+    This endpoint exports users to a PDF file, supporting the same filters as the GET endpoint.
+    Each page of the PDF contains details of users with all fields.
+    
+    Args:
+        user_ids: Filter by user IDs
+        search: Filter by search query
+        role: Filter by role
+        client: Filter by client
+        is_active: Filter by active status
+        sortby: Sort by field and direction
+        
+    Returns:
+        PDF file as streaming response
+        
+    Example:
+    GET /users/export?search=John&role=Admin&client=Client1&is_active=true&sortby=name_asc
+    """
+    
+    # Export users to PDF
+    pdf_bytes = await service.export_users(
+        user_ids=user_ids,
+        search=search,
+        role=role,
+        client=client,
+        is_active=is_active,
+        sortby=sortby
+    )
+    
+    # Create filename with timestamp
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"users_{timestamp}.pdf"
+    
+    # Return PDF as streaming response
+    return StreamingResponse(
+        iter([pdf_bytes]),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename={filename}",
+            "Content-Length": str(len(pdf_bytes))
+        }
     )

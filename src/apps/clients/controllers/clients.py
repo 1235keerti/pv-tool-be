@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, status, Request
 
 from apps.clients.schemas.request import (
     CreateClientRequest,
@@ -16,10 +16,12 @@ from apps.clients.schemas.response import (
     UpdateClientResponse,
 )
 from apps.clients.services.clients import ClientService
+from apps.system_audit_trial.constants import AuditLogModule
 from apps.users.models.user import Users
 from apps.users.utils import current_user, permission_required
 from apps.clients.constants import ClientMessage
 from core.utils.schema import BaseResponse
+from apps.system_audit_trial.services import SystemAuditTrialService
 
 router = APIRouter(prefix="/clients", tags=["Clients"])
 
@@ -33,9 +35,11 @@ router = APIRouter(prefix="/clients", tags=["Clients"])
     dependencies=[Depends(permission_required(["clients"], ["client-management"]))],
 )
 async def create_client(
+    request: Request,
     client_data: CreateClientRequest,
     service: Annotated[ClientService, Depends()],
     user: Annotated[tuple[Users, str], Depends(current_user)],
+    audit_service: Annotated[SystemAuditTrialService, Depends()],
 ) -> BaseResponse[CreateClientResponse]:
     """
     Create a new client.
@@ -55,6 +59,18 @@ async def create_client(
         ConflictError: If client with same name or code already exists
     """
     client = await service.create_client(client_data, user.get("user").id)
+
+    # Create audit trail for client creation
+    await audit_service.create_audit_trail(
+        request=request,
+        from_user_id=user.get("user").id,
+        to_user_id=None,
+        module_name=AuditLogModule.CLIENTS,
+        old_data=None,
+        new_data=client_data.dict(),
+        reason="",
+        record_name=client_data.name
+    )
 
     return BaseResponse(
         data=CreateClientResponse(
@@ -119,9 +135,11 @@ async def get_global_clients(
     dependencies=[Depends(permission_required(["clients"], ["client-management"]))],
 )
 async def update_client(
+    request: Request,
     client_data: UpdateClientRequest,
     service: Annotated[ClientService, Depends()],
     user: Annotated[tuple[Users, str], Depends(current_user)],
+    audit_service: Annotated[SystemAuditTrialService, Depends()],
     client_id: str = Path(..., description="Client ID"),
 ) -> BaseResponse[UpdateClientResponse]:
     """
@@ -143,7 +161,33 @@ async def update_client(
         NotFoundError: If client not found
         ConflictError: If update would create conflicts
     """
+    # Get existing client data for audit comparison
+    existing_client = await service.get_client_by_id(client_id)
+    old_data = {
+        "name": existing_client.name,
+        "code": existing_client.code,
+        "media": {
+            "file_name": existing_client.media.file_name,
+            "file_path": existing_client.media.file_path,
+        },
+        "description": existing_client.description,
+        "meta_data": existing_client.meta_data,
+        "is_active": existing_client.is_active,
+    }
+
     client = await service.update_client(client_id, client_data, user.get("user").id)
+
+    # Create audit trail for client update
+    await audit_service.create_audit_trail(
+        request=request,
+        from_user_id=user.get("user").id,
+        to_user_id=None,
+        module_name=AuditLogModule.CLIENTS,
+        old_data=old_data,
+        new_data=client_data.dict(),
+        reason=client_data.reason,
+        record_name=client_data.name
+    )
 
     return BaseResponse(
         data=UpdateClientResponse(id=client.id, message=ClientMessage.CLIENT_UPDATED)
@@ -190,9 +234,11 @@ async def list_clients(
     dependencies=[Depends(permission_required(["clients"], ["client-management"]))],
 )
 async def change_client_status(
+    request: Request,
     user: Annotated[tuple[Users, str], Depends(current_user)],
     client_id: Annotated[str, Path()],
     service: Annotated[ClientService, Depends()],
+    audit_service: Annotated[SystemAuditTrialService, Depends()],
 ) -> BaseResponse[ClientStatusResponse]:
     """
     Toggles the active status of a client by their ID.
@@ -209,6 +255,26 @@ async def change_client_status(
 
     """
 
-    return BaseResponse(
-        data=await service.change_client_status(client_id=client_id, current_user_id=user.get("user").id)
+    # Get existing client data for audit comparison
+    existing_client = await service.get_client_by_id(client_id)
+    reason = "Status changed"
+    old_data = {
+        "is_active": existing_client.is_active
+    }
+
+    # Change client status
+    result = await service.change_client_status(client_id=client_id, current_user_id=user.get("user").id)
+    
+    # Create audit trail for client status change
+    await audit_service.create_audit_trail(
+        request=request,
+        from_user_id=user.get("user").id,
+        to_user_id=None,
+        module_name=AuditLogModule.CLIENTS,
+        old_data=old_data,
+        new_data={"is_active": existing_client.is_active, "reason": reason},
+        reason=reason,
+        record_name=existing_client.name
     )
+
+    return BaseResponse(data=result)
