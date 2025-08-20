@@ -632,9 +632,10 @@ def worker() -> None:
     _worker: Worker = celery_app.Worker(
         queues="main-queue",
         loglevel="INFO",
-        logfile="logs/application.log",
         task_events=True,
         pool=settings.WORKER_POOL,
         autoscale="5,0",
+        redirect_stdouts=True,
+        redirect_stdouts_level="INFO",
     )
     _worker.start()
