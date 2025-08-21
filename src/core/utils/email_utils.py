@@ -100,9 +100,7 @@ def fetch_email_outlook(
                 # Process attachments if present
                 if email.get("hasAttachments"):
                     # Get attachments
-                    attachments_url = (
-                        f"{settings.MICROSOFT_GRAPH_URL}/messages/{email_id}/attachments"
-                    )
+                    attachments_url = f"{settings.MICROSOFT_GRAPH_URL}/messages/{email_id}/attachments"
                     attachments_response = httpx.get(attachments_url, headers=headers)
                     attachments = attachments_response.json()["value"]
 
@@ -115,7 +113,13 @@ def fetch_email_outlook(
                         ):
                             content_url = f"{settings.MICROSOFT_GRAPH_URL}/messages/{email_id}/attachments/{attachment['id']}/$value"
                             content_response = httpx.get(content_url, headers=headers)
-                            email_attachments.append(content_response.content)
+                            # Store both content and metadata
+                            email_attachments.append(
+                                {
+                                    "content": content_response.content,
+                                    "size": attachment.get("size", None),
+                                }
+                            )
                             attachment_names.append(file_name)
 
                 # Add all emails, with or without attachments

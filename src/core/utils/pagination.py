@@ -19,7 +19,7 @@ class PaginationParams:
     def __init__(
         self,
         page: int = Query(1, ge=1, description="Page number"),
-        page_size: int = Query(10, ge=1, le=100, description="Items per page"),
+        size: int = Query(10, ge=1, le=100, description="Items per page"),
         search: Optional[str] = Query(None, description="Search term"),
         sort_by: Optional[str] = Query(None, description="Sort field"),
         sort_order: Optional[str] = Query(
@@ -32,7 +32,7 @@ class PaginationParams:
         date_to: Optional[str] = Query(None, description="Filter to date (ISO format)"),
     ):
         self.page = page
-        self.page_size = page_size
+        self.size = size
         self.search = search
         self.sort_by = sort_by
         self.sort_order = sort_order
@@ -54,12 +54,12 @@ class PaginationParams:
     @property
     def skip(self) -> int:
         """Calculate skip value for pagination."""
-        return (self.page - 1) * self.page_size
+        return (self.page - 1) * self.size
 
     @property
     def limit(self) -> int:
         """Get limit value for pagination."""
-        return self.page_size
+        return self.size
 
     @property
     def offset(self) -> int:
@@ -68,7 +68,7 @@ class PaginationParams:
 
     def to_fastapi_pagination_params(self) -> Params:
         """Convert to fastapi-pagination Params."""
-        return Params(page=self.page, size=self.page_size)
+        return Params(page=self.page, size=self.size)
 
 
 class PaginatedResponse(CamelCaseModel, Generic[T]):
@@ -77,7 +77,7 @@ class PaginatedResponse(CamelCaseModel, Generic[T]):
     items: List[T] = Field(..., description="List of items")
     total: int = Field(..., description="Total number of items")
     page: conint(ge=1) = Field(..., description="Current page number")
-    page_size: conint(ge=1) = Field(..., description="Number of items per page")
+    size: conint(ge=1) = Field(..., description="Number of items per page")
     pages: conint(ge=1) = Field(..., description="Total number of pages")
     has_next: bool = Field(..., description="Whether there is a next page")
     has_prev: bool = Field(..., description="Whether there is a previous page")
@@ -87,13 +87,13 @@ class PaginatedResponse(CamelCaseModel, Generic[T]):
         cls, items: List[T], total: int, params: PaginationParams
     ) -> "PaginatedResponse[T]":
         """Create a paginated response from items and parameters."""
-        pages = math.ceil(total / params.page_size) if total > 0 else 1
+        pages = math.ceil(total / params.size) if total > 0 else 1
 
         return cls(
             items=items,
             total=total,
             page=params.page,
-            page_size=params.page_size,
+            size=params.size,
             pages=pages,
             has_next=params.page < pages,
             has_prev=params.page > 1,
@@ -320,6 +320,7 @@ async def paginate_query(
 
 
 def paginate_array(data: list[T], params: Params) -> AbstractPage[T]:
+    """Paginate a list of items."""
     total = len(data)
     page = params.page
     size = params.size
