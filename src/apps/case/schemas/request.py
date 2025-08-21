@@ -49,7 +49,7 @@ class CaseNumberComponentCreate(CamelCaseModel):
             raise ValueError(
                 f"Prompt must be less than {messages.MAX_PROMPT_LENGTH} characters"
             )
-        return prompt
+        return prompt.strip() if prompt else ""
 
 
 class CaseNumberConfigurationCreate(CamelCaseModel):
@@ -74,7 +74,7 @@ class CaseNumberConfigurationCreate(CamelCaseModel):
             raise ValueError(
                 f"Separator must be at most {messages.MAX_SEPARATOR_LENGTH} characters"
             )
-        return separator or ""
+        return separator.strip() if separator else ""
 
     @field_validator("components")
     @classmethod

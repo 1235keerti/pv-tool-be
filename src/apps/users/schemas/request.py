@@ -52,6 +52,12 @@ class CreateUserRequest(BaseModel):
 
     _validate_string_fields = model_validator(mode="before")(validate_string_fields)
 
+    @field_validator("first_name", "last_name", mode="before")
+    @classmethod
+    def strip_name_fields(cls, v: str) -> str:
+        """Strip whitespace from name fields."""
+        return v.strip() if v else v
+
     @field_validator("email", mode="before")
     @classmethod
     def normalize_email(cls, v: str | None) -> str | None:
@@ -81,6 +87,12 @@ class UpdateUserRequest(BaseModel):
     )
     email: EmailStr = Field(..., description="Email of the user")
     reason: str = Field(..., description="Reason for updating the user")
+
+    @field_validator("first_name", "last_name", "reason", mode="before")
+    @classmethod
+    def strip_name_fields(cls, v: str) -> str:
+        """Strip whitespace from name fields."""
+        return v.strip() if v else v
 
     @field_validator("email", mode="before")
     @classmethod
