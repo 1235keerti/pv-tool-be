@@ -14,24 +14,22 @@ from sqlalchemy.orm import selectinload
 from apps.modules.models import ModulePermissionLink, Modules
 from apps.permissions.execeptions import InvalidModulePermissionError
 from apps.roles.constants import RolesSortBy
-from apps.roles.execeptions import (
-    RoleAlreadyExistsError,
-    RoleNotFoundError,
-)
+from apps.roles.execeptions import RoleAlreadyExistsError, RoleNotFoundError
 from apps.roles.models import RoleModulePermissionLink, Roles
-from apps.roles.schemas.response import BaseRoleResponse, RoleResponse, ModuleBasicResponse, RoleStatusResponse
+from apps.roles.schemas.response import (
+    BaseRoleResponse,
+    ModuleBasicResponse,
+    RoleResponse,
+    RoleStatusResponse,
+)
 from core.db import db_session
 from core.utils.slug_utils import validate_and_generate_slug
-from apps.clients.models.clients import Clients
 
 
 class RoleService:
     """Service with methods to set and get values."""
 
-    def __init__(
-        self,
-        session: Annotated[AsyncSession, Depends(db_session)],
-    ) -> None:
+    def __init__(self, session: Annotated[AsyncSession, Depends(db_session)]) -> None:
         """Call method to inject db_session as a dependency.
 
         This method also calls a database connection which is injected here.
@@ -72,9 +70,7 @@ class RoleService:
 
             for permission_id in permission_ids:
                 link = RoleModulePermissionLink(
-                    role_id=role_id,
-                    module_id=module_id,
-                    permission_id=permission_id,
+                    role_id=role_id, module_id=module_id, permission_id=permission_id
                 )
                 self.session.add(link)
 
@@ -109,19 +105,13 @@ class RoleService:
         async with self.session.begin_nested():
             if await self.session.scalar(
                 select(Roles).where(
-                    and_(
-                        Roles.name.ilike(name),
-                        Roles.deleted_at.is_(None),
-                    )
+                    and_(Roles.name.ilike(name), Roles.deleted_at.is_(None))
                 )
             ):
                 raise RoleAlreadyExistsError
 
         slug = await validate_and_generate_slug(
-            name=name,
-            db=self.session,
-            model=Roles,
-            slug=None,
+            name=name, db=self.session, model=Roles, slug=None
         )
 
         async with self.session.begin_nested():
@@ -175,15 +165,12 @@ class RoleService:
             RoleNotFoundError: If the role with the given key is not found.
             RoleAlreadyExistsError: If a role with the same name already exists.
         """
-        
+
         # Step 1: Retrieve the role
         async with self.session.begin_nested():
             role = await self.session.scalar(
                 select(Roles).where(
-                    and_(
-                        Roles.id == role_id,
-                        Roles.deleted_at.is_(None),
-                    )
+                    and_(Roles.id == role_id, Roles.deleted_at.is_(None))
                 )
             )
             if not role:
@@ -221,9 +208,7 @@ class RoleService:
                 # Remove old module permissions for the role
                 await self.session.execute(
                     delete(RoleModulePermissionLink).where(
-                        and_(
-                            RoleModulePermissionLink.role_id == role_id,
-                        )
+                        and_(RoleModulePermissionLink.role_id == role_id)
                     )
                 )
 
@@ -259,9 +244,7 @@ class RoleService:
 
         """
 
-        query = select(Roles).where(
-            Roles.deleted_at.is_(None),
-        )
+        query = select(Roles).where(Roles.deleted_at.is_(None))
 
         if name:
             query = query.where(Roles.name.ilike(f"%{name.strip()}%"))
@@ -273,7 +256,7 @@ class RoleService:
         }
         query = query.order_by(sort_options[sortby])
 
-        result = await paginate(self.session, query, page_params)        
+        result = await paginate(self.session, query, page_params)
         return result
 
     async def get_role_by_id(self, role_id: str) -> RoleResponse:
@@ -292,21 +275,14 @@ class RoleService:
 
         # Step 1: Fetch the Role entity itself
         role = await self.session.scalar(
-            select(Roles).where(
-                and_(
-                    Roles.id == role_id,
-                    Roles.deleted_at.is_(None),
-                )
-            )
+            select(Roles).where(and_(Roles.id == role_id, Roles.deleted_at.is_(None)))
         )
         if not role:
             raise RoleNotFoundError
 
         role_module_permission_links = await self.session.scalars(
             select(RoleModulePermissionLink).where(
-                and_(
-                    RoleModulePermissionLink.role_id == role_id,
-                )
+                and_(RoleModulePermissionLink.role_id == role_id)
             )
         )
         role_module_permission_links = role_module_permission_links.unique().all()
@@ -324,34 +300,39 @@ class RoleService:
 
         # Get all module IDs that have permissions for this role
         direct_module_ids = [link.module_id for link in role_module_permission_links]
-        
+
         # First, fetch all modules that have direct permission links
         direct_modules_result = await self.session.scalars(
             select(Modules)
             .where(Modules.id.in_(direct_module_ids), Modules.deleted_at.is_(None))
-            .options(selectinload(Modules.permissions), selectinload(Modules.child_modules))
+            .options(
+                selectinload(Modules.permissions), selectinload(Modules.child_modules)
+            )
         )
         direct_modules = list(direct_modules_result)
-        
+
         # Get all parent module IDs from the direct modules
         parent_module_ids = set()
         for module in direct_modules:
             if module.parent_module_id:
                 parent_module_ids.add(module.parent_module_id)
-        
+
         # Fetch parent modules if they exist
         parent_modules = []
         if parent_module_ids:
             parent_modules_result = await self.session.scalars(
                 select(Modules)
                 .where(Modules.id.in_(parent_module_ids), Modules.deleted_at.is_(None))
-                .options(selectinload(Modules.permissions), selectinload(Modules.child_modules))
+                .options(
+                    selectinload(Modules.permissions),
+                    selectinload(Modules.child_modules),
+                )
             )
             parent_modules = list(parent_modules_result)
-        
+
         # Combine all modules (direct + parent)
         all_modules = direct_modules + parent_modules
-        
+
         if not all_modules:
             return RoleResponse(
                 id=role_id,
@@ -416,13 +397,18 @@ class RoleService:
         roots = []
         for module in filtered_modules:
             # Check if this module is a root (no parent) or if its parent is not in our list
-            if not module.parent_module_id or module.parent_module_id not in id_to_module:
+            if (
+                not module.parent_module_id
+                or module.parent_module_id not in id_to_module
+            ):
                 roots.append(module)
 
-        return [ModuleBasicResponse.model_validate(m, from_attributes=True) for m in roots]
+        return [
+            ModuleBasicResponse.model_validate(m, from_attributes=True) for m in roots
+        ]
 
     async def get_roles_by_ids(
-        self, role_ids: list[str], client_id: str,
+        self, role_ids: list[str], client_id: str
     ) -> list[RoleResponse]:
         """Efficiently get a list of RoleResponse for
         the given list of role IDs using a single query."""
@@ -432,16 +418,13 @@ class RoleService:
 
         role_result = await self.session.scalars(
             select(Roles).where(
-                and_(
-                    Roles.id.in_(role_ids),
-                    Roles.deleted_at.is_(None),
-                )
+                and_(Roles.id.in_(role_ids), Roles.deleted_at.is_(None))
             )
         )
         roles = list(role_result)
 
         if not roles:
-            return []
+            raise RoleNotFoundError
 
         valid_role_ids = [role.id for role in roles]
 
@@ -470,26 +453,25 @@ class RoleService:
 
         # Get all module IDs that have permissions for any of the roles
         direct_module_ids = [link.module_id for link in role_module_permission_links]
-        
+
         # First, fetch all modules that have direct permission links
         direct_modules_result = await self.session.scalars(
             select(Modules)
             .where(
-                and_(
-                    Modules.id.in_(direct_module_ids),
-                    Modules.deleted_at.is_(None),
-                )
+                and_(Modules.id.in_(direct_module_ids), Modules.deleted_at.is_(None))
             )
-            .options(selectinload(Modules.permissions), selectinload(Modules.child_modules))
+            .options(
+                selectinload(Modules.permissions), selectinload(Modules.child_modules)
+            )
         )
         direct_modules = list(direct_modules_result)
-        
+
         # Get all parent module IDs from the direct modules
         parent_module_ids = set()
         for module in direct_modules:
             if module.parent_module_id:
                 parent_module_ids.add(module.parent_module_id)
-        
+
         # Fetch parent modules if they exist
         parent_modules = []
         if parent_module_ids:
@@ -497,14 +479,16 @@ class RoleService:
                 select(Modules)
                 .where(
                     and_(
-                        Modules.id.in_(parent_module_ids),
-                        Modules.deleted_at.is_(None),
+                        Modules.id.in_(parent_module_ids), Modules.deleted_at.is_(None)
                     )
                 )
-                .options(selectinload(Modules.permissions), selectinload(Modules.child_modules))
+                .options(
+                    selectinload(Modules.permissions),
+                    selectinload(Modules.child_modules),
+                )
             )
             parent_modules = list(parent_modules_result)
-        
+
         # Combine all modules (direct + parent)
         all_modules = direct_modules + parent_modules
 
@@ -524,9 +508,7 @@ class RoleService:
 
         for role in roles:
             role_module_permission_links_for_role = [
-                link
-                for link in role_module_permission_links
-                if link.role_id == role.id
+                link for link in role_module_permission_links if link.role_id == role.id
             ]
 
             nested_modules = self.build_module_tree(
@@ -547,17 +529,14 @@ class RoleService:
 
         return role_response
 
-    async def change_role_status(self, role_id: str, current_user_id: str) -> RoleStatusResponse:
+    async def change_role_status(
+        self, role_id: str, current_user_id: str
+    ) -> RoleStatusResponse:
         """
         Change the status of a role.
         """
         role = await self.session.scalar(
-            select(Roles).where(
-                and_(
-                    Roles.id == role_id,
-                    Roles.deleted_at.is_(None),
-                )
-            )
+            select(Roles).where(and_(Roles.id == role_id, Roles.deleted_at.is_(None)))
         )
         if not role:
             raise RoleNotFoundError
@@ -567,7 +546,7 @@ class RoleService:
         else:
             role.is_active = True
         role.updated_by = current_user_id
-        
+
         return RoleStatusResponse(
             id=role.id,
             is_active=role.is_active,

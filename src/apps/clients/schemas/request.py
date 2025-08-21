@@ -56,7 +56,9 @@ class UpdateClientRequest(CamelCaseModel):
     )
     media: MediaRequest = Field(..., description="Media file information")
     is_active: Optional[bool] = Field(None, description="Whether the client is active")
-    reason: str = Field(..., description="Reason for updating the client")
+    reason: str = Field(
+        ..., min_length=1, max_length=255, description="Reason for updating the client"
+    )
 
     _validate_string_fields = model_validator(mode="before")(validate_string_fields)
 
