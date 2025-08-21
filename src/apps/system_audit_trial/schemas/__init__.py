@@ -1,13 +1,7 @@
-from src.apps.system_audit_trial.schemas.request import (
-    AuditLogsFilterRequest
-)
-from src.apps.system_audit_trial.schemas.response import (
-    AuditSessionResponse,
+from apps.system_audit_trial.schemas.request import AuditLogsFilterRequest
+from apps.system_audit_trial.schemas.response import (
     AuditLogsListResponse,
+    AuditSessionResponse,
 )
 
-__all__ = [
-    "AuditLogsFilterRequest",
-    "AuditSessionResponse",
-    "AuditLogsListResponse"
-]
+__all__ = ["AuditLogsFilterRequest", "AuditSessionResponse", "AuditLogsListResponse"]
