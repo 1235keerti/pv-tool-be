@@ -49,6 +49,7 @@ class RoleResponse(CamelCaseModel):
     id: str
     name: str
     description: str | None = None
+    is_active: bool
     modules: list[ModuleBasicResponse] = []
 
 
