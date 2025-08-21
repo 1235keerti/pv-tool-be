@@ -26,10 +26,11 @@ def validate_and_format_phone_number(number: str) -> str:
         bool: True if valid, False otherwise.
     """
     try:
+        number = number.strip()  # Remove leading/trailing whitespace
         if not number.startswith("+"):  # Ensure it starts with '+'
             raise InvalidPhoneNumberError
 
-        number = number.replace(" ", "")  # Remove spaces
+        number = number.replace(" ", "")  # Remove internal spaces
         parsed_number = phonenumbers.parse(number)
         is_valid = phonenumbers.is_valid_number(parsed_number)
         if is_valid:

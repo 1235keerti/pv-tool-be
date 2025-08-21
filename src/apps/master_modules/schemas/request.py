@@ -25,7 +25,7 @@ class CodeListLookupValueCreateRequest(BaseModel):
         elif info.field_name in ("e2b_code_r2", "e2b_code_r3"):
             if value is not None and len(value) > R2_R3_MAX_LENGTH:
                 raise MaxLengthException
-        return value
+        return value.strip()
 
 
 class NFListLookupValueCreateRequest(BaseModel):
@@ -38,12 +38,12 @@ class NFListLookupValueCreateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def _name_validate(cls, value: str) -> str:
-        """Validate the name field of the request."""
-        if value is None or value.strip() == "":
+        """Validate and strip the name field of the request."""
+        if value is None:
             raise InvalidRequestException
         if len(value) > NAME_MAX_LENGTH:
             raise MaxLengthException
-        return value
+        return value.strip()
 
 
 class UpdateLookupValueStatusRequest(BaseModel):
@@ -74,7 +74,7 @@ class UpdateCodeListLookupValueRequest(BaseModel):
     is_active: bool | None = None
     reason: str
 
-    @field_validator("name", "e2b_code_r2", "e2b_code_r3")
+    @field_validator("name", "e2b_code_r2", "e2b_code_r3", "reason")
     @classmethod
     def _validate_fields(cls, value: str | None, info: ValidationInfo) -> str | None:
         """
@@ -92,7 +92,7 @@ class UpdateCodeListLookupValueRequest(BaseModel):
             if len(value) > R2_R3_MAX_LENGTH:
                 raise MaxLengthException
 
-        return value
+        return value.strip()
 
 
 class UpdateNFListLookupValueRequest(BaseModel):
@@ -105,7 +105,7 @@ class UpdateNFListLookupValueRequest(BaseModel):
     is_active: bool | None = None
     reason: str
 
-    @field_validator("name")
+    @field_validator("name", "reason")
     @classmethod
     def _validate_name(cls, value: str | None) -> str | None:
         """
@@ -119,4 +119,4 @@ class UpdateNFListLookupValueRequest(BaseModel):
         if len(value) > NAME_MAX_LENGTH:
             raise MaxLengthException
 
-        return value
+        return value.strip()
