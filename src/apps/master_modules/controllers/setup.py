@@ -60,7 +60,7 @@ async def get_codelist_lookup_list(
         | None
     ) = None,
     page: Annotated[int, Query(1, ge=1, description="Page number")] | None = 1,
-    page_size: (
+    size: (
         Annotated[int, Query(10, ge=1, le=100, description="Items per page")] | None
     ) = 10,
     search: (
@@ -77,7 +77,7 @@ async def get_codelist_lookup_list(
     Get list of all active lookup entries.
     Returns a list of lookup entries with their id, name, slug and type.
     """
-    pagination_params = PaginationParams(page=page, page_size=page_size, search=search)
+    pagination_params = PaginationParams(page=page, size=size, search=search)
     return BaseResponse(
         data=await service.get_codelist_lookup_list(
             is_active=is_active, params=pagination_params
@@ -106,7 +106,7 @@ async def get_nflist_lookup_list(
         | None
     ) = None,
     page: Annotated[int, Query(1, ge=1, description="Page number")] | None = 1,
-    page_size: (
+    size: (
         Annotated[int, Query(10, ge=1, le=100, description="Items per page")] | None
     ) = 10,
     search: (
@@ -123,7 +123,7 @@ async def get_nflist_lookup_list(
     Get list of all active lookup entries.
     Returns a list of lookup entries with their id, name, slug and type.
     """
-    pagination_params = PaginationParams(page=page, page_size=page_size, search=search)
+    pagination_params = PaginationParams(page=page, size=size, search=search)
     return BaseResponse(
         data=await service.get_nflist_lookup_list(
             is_active=is_active, params=pagination_params
@@ -153,7 +153,7 @@ async def get_codelist_lookup_values(
         | None
     ) = None,
     page: Annotated[int, Query(1, ge=1, description="Page number")] | None = 1,
-    page_size: (
+    size: (
         Annotated[int, Query(10, ge=1, le=100, description="Items per page")] | None
     ) = 10,
     search: (
@@ -169,7 +169,7 @@ async def get_codelist_lookup_values(
     """
     Return lookup values for a specific codelist lookup. Only returns values for codelist type lookups.
     """
-    pagination_params = PaginationParams(page=page, page_size=page_size, search=search)
+    pagination_params = PaginationParams(page=page, size=size, search=search)
     return BaseResponse(
         data=await service.get_codelist_lookup_values(
             lookup_id=lookup_id, is_active=is_active, params=pagination_params
@@ -199,7 +199,7 @@ async def get_nflist_lookup_values(
         | None
     ) = None,
     page: Annotated[int, Query(1, ge=1, description="Page number")] | None = 1,
-    page_size: (
+    size: (
         Annotated[int, Query(10, ge=1, le=100, description="Items per page")] | None
     ) = 10,
     search: (
@@ -215,7 +215,7 @@ async def get_nflist_lookup_values(
     """
     Return lookup values for a specific nflist lookup. Only returns values for nflist type lookups.
     """
-    pagination_params = PaginationParams(page=page, page_size=page_size, search=search)
+    pagination_params = PaginationParams(page=page, size=size, search=search)
     return BaseResponse(
         data=await service.get_nflist_lookup_values(
             lookup_id=lookup_id, is_active=is_active, params=pagination_params
