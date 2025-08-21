@@ -4,6 +4,7 @@ It provides API endpoints for creating, updating, deleting, and retrieving roles
 """
 
 from typing import Annotated
+import logging
 
 from fastapi import APIRouter, Body, Depends, Path, Query, status, Request
 from fastapi_pagination import Page, Params
@@ -22,6 +23,7 @@ from apps.users.utils import current_user, permission_required
 from core.utils.schema import BaseResponse
 from apps.system_audit_trial.constants import AuditLogModule
 from apps.system_audit_trial.services import SystemAuditTrialService
+from constants.messages import STATUS_CHANGED_REASON
 
 router = APIRouter(prefix="/roles", tags=["Roles"])
 
@@ -105,7 +107,6 @@ async def create_role(
         )
 
     except Exception as e:
-        import logging
         logger = logging.getLogger(__name__)
         logger.error(f"Failed to create audit trail for role creation: {str(e)}")
 
@@ -291,7 +292,6 @@ async def update_role(
             )
 
         except Exception as e:
-            import logging
             logger = logging.getLogger(__name__)
             logger.error(f"Failed to create audit trail for role update: {str(e)}")
 
@@ -350,13 +350,12 @@ async def change_role_status(
             to_user_id=None,
             module_name=AuditLogModule.ROLE,
             old_data=old_data,
-            new_data={"is_active": not old_data.get("is_active", False), "reason": "Status changed"},
-            reason="Status changed",
+            new_data={"is_active": not old_data.get("is_active", False), "reason": STATUS_CHANGED_REASON},
+            reason=STATUS_CHANGED_REASON,
             record_name=record_name
         )
     except Exception as e:
         # Log the audit trail error but don't fail the main operation
-        import logging
         logger = logging.getLogger(__name__)
         logger.error(f"Failed to create audit trail for role status change: {str(e)}")
 

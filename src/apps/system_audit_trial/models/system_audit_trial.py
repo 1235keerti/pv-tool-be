@@ -15,8 +15,8 @@ class AuditSession(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
     """Model representing audit sessions for system operations."""
     __tablename__ = "audit_sessions"
 
-    from_user_id: Mapped[str] = mapped_column(String(150), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    to_user_id: Mapped[str | None] = mapped_column(String(150), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    from_user_id: Mapped[str] = mapped_column(String(150), ForeignKey("users.id"), nullable=False)
+    to_user_id: Mapped[str | None] = mapped_column(String(150), ForeignKey("users.id"), nullable=True)
     module_name: Mapped[str] = mapped_column(String(120), nullable=False)
     operation_type: Mapped[str] = mapped_column(String(120), nullable=False)
     reason: Mapped[str | None] = mapped_column(Text)

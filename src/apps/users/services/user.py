@@ -62,6 +62,7 @@ from apps.users.schemas.response import (
 )
 from config import settings
 from constants.messages import INVALID_TOKEN, SUCCESS, UNAUTHORIZED
+from constants import DATE_ONLY
 from core.auth import access
 from core.common_helpers import create_tokens
 from core.db import db_session, redis
@@ -1100,7 +1101,7 @@ class UserService:
             user_info = [
                 ["First Name", user.first_name or "N/A", "Last Name", user.last_name or "N/A"],
                 ["Email", user.email or "N/A", "Phone", user.phone or "N/A"],
-                ["Status", "Active" if user.is_active else "Inactive", "Created", user.created_at.strftime("%Y-%m-%d") if user.created_at else "N/A"]
+                ["Status", "Active" if user.is_active else "Inactive", "Created", user.created_at.strftime(DATE_ONLY) if user.created_at else "N/A"]
             ]
             
             col_widths = [2.0 * inch, 3.25 * inch, 2.0 * inch, 3.25 * inch]

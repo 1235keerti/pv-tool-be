@@ -20,6 +20,7 @@ from apps.system_audit_trial.constants import AuditLogModule
 from apps.users.models.user import Users
 from apps.users.utils import current_user, permission_required
 from apps.clients.constants import ClientMessage
+from constants.messages import STATUS_CHANGED_REASON
 from core.utils.schema import BaseResponse
 from apps.system_audit_trial.services import SystemAuditTrialService
 
@@ -257,7 +258,7 @@ async def change_client_status(
 
     # Get existing client data for audit comparison
     existing_client = await service.get_client_by_id(client_id)
-    reason = "Status changed"
+    reason = STATUS_CHANGED_REASON
     old_data = {
         "is_active": existing_client.is_active
     }

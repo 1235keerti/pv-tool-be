@@ -5,7 +5,7 @@ import httpx
 
 from config import settings
 from constants.config import ALLOWED_ATTACHMENT_EXTENSIONS, OUTLOOK_PAGE_SIZE
-from constants.messages import DATE_TIME_FORMAT
+from constants import ISO_DATETIME_FORMAT
 from core.utils import logger
 from core.utils.microsoft_oauth_util import generate_access_token
 
@@ -24,7 +24,7 @@ def build_outlook_filter(last_execution_date: datetime | None = None) -> str:
 
     # Add date filter if provided
     if last_execution_date:
-        date_str = last_execution_date.strftime("%Y-%m-%dT%H:%M:%SZ")
+        date_str = last_execution_date.strftime(ISO_DATETIME_FORMAT)
         filters.append(f"receivedDateTime ge {date_str}")
 
     # Return the combined filters or a default filter that matches all emails
@@ -86,7 +86,7 @@ def fetch_email_outlook(
                 email_id = email["id"]
                 from_address = email["from"]["emailAddress"]["address"]
                 received_date = datetime.strptime(
-                    email["receivedDateTime"], DATE_TIME_FORMAT
+                    email["receivedDateTime"], ISO_DATETIME_FORMAT
                 ).replace(tzinfo=None)
 
                 # Skip old emails if last_execution_date is set

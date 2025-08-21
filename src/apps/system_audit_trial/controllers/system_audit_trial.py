@@ -9,6 +9,7 @@ from apps.system_audit_trial.services import SystemAuditTrialService
 from apps.system_audit_trial.constants import AuditLogModule, AuditLogOperationType
 
 from core.utils.schema import BaseResponse
+from constants import DATETIME_FILENAME
 
 router = APIRouter(prefix="/system_audit_trial", tags=["system_audit_trial"])
 
@@ -22,8 +23,8 @@ router = APIRouter(prefix="/system_audit_trial", tags=["system_audit_trial"])
 )
 async def get_audit_logs(
     param: Annotated[Params, Depends()],
-    from_date: Annotated[str, Query(description="Start date (YYYY-MM-DD)")],
-    to_date: Annotated[str, Query(description="End date (YYYY-MM-DD)")],
+    from_date: Annotated[datetime, Query(description="Start date (YYYY-MM-DD)")],
+    to_date: Annotated[datetime, Query(description="End date (YYYY-MM-DD)")],
     module_name: Annotated[AuditLogModule, Query(description="Filter by module name")],
     operation_type: Annotated[AuditLogOperationType | None, Query(description="Filter by operation type")] = None,
     from_user_id: Annotated[str | None, Query(description="Filter by user ID")] = None,
@@ -55,26 +56,10 @@ async def get_audit_logs(
     Example:
         GET /system_audit_trial/audit-logs?from_date=2024-01-01&module_name=Users&page=1&page_size=20
     """
-    # Parse dates if provided
-    parsed_from_date = None
-    parsed_to_date = None
-    
-    if from_date:
-        try:
-            parsed_from_date = datetime.strptime(from_date, "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid from_date format. Use YYYY-MM-DD")
-    
-    if to_date:
-        try:
-            parsed_to_date = datetime.strptime(to_date, "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid to_date format. Use YYYY-MM-DD")
-    
     # Get audit logs
     audit_logs_page = await service.get_audit_logs(
-        from_date=parsed_from_date,
-        to_date=parsed_to_date,
+        from_date=from_date,
+        to_date=to_date,
         module_name=module_name,
         operation_type=operation_type,
         from_user_id=from_user_id,
@@ -92,8 +77,8 @@ async def get_audit_logs(
     description="Export audit logs to PDF format with filters",
 )
 async def export_audit_logs(
-    from_date: Annotated[str, Query(description="Start date (YYYY-MM-DD)")],
-    to_date: Annotated[str, Query(description="End date (YYYY-MM-DD)")],
+    from_date: Annotated[datetime, Query(description="Start date (YYYY-MM-DD)")],
+    to_date: Annotated[datetime, Query(description="End date (YYYY-MM-DD)")],
     module_name: Annotated[AuditLogModule, Query(description="Filter by module name")],
     operation_type: Annotated[AuditLogOperationType | None, Query(description="Filter by operation type")] = None,
     from_user_id: Annotated[str | None, Query(description="Filter by user ID")] = None,
@@ -121,26 +106,11 @@ async def export_audit_logs(
     Example:
         GET /system_audit_trial/audit-logs/export?from_date=2024-01-01&module_name=Users
     """
-    # Parse dates if provided
-    parsed_from_date = None
-    parsed_to_date = None
-    
-    if from_date:
-        try:
-            parsed_from_date = datetime.strptime(from_date, "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid from_date format. Use YYYY-MM-DD")
-    
-    if to_date:
-        try:
-            parsed_to_date = datetime.strptime(to_date, "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid to_date format. Use YYYY-MM-DD")
     
     # Export audit logs to PDF
     pdf_bytes = await service.export_audit_logs(
-        from_date=parsed_from_date,
-        to_date=parsed_to_date,
+        from_date=from_date,
+        to_date=to_date,
         module_name=module_name,
         operation_type=operation_type,
         from_user_id=from_user_id,
@@ -148,7 +118,7 @@ async def export_audit_logs(
     )
     
     # Create filename with timestamp
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now().strftime(DATETIME_FILENAME)
     filename = f"audit_logs_{timestamp}.pdf"
     
     # Return PDF as streaming response

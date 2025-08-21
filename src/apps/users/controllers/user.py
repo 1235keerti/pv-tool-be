@@ -36,6 +36,8 @@ from apps.users.services import MicrosoftSSOService, UserService
 from apps.users.utils import current_user, permission_required
 from config import AppEnvironment, settings
 from constants.config import MICROSOFT_GENERATE_CODE_SCOPE
+from constants import DATETIME_FILENAME
+from constants.messages import STATUS_CHANGED_REASON
 from core.auth import refresh
 from core.types import Providers
 from core.utils.schema import BaseResponse, SuccessResponse
@@ -607,8 +609,8 @@ async def change_user_status(
             to_user_id=user_id,
             module_name=AuditLogModule.USERS,
             old_data=old_data,
-            new_data={"is_active": not old_data.get("is_active", False), "reason": "Status changed"},
-            reason="Status changed",
+            new_data={"is_active": not old_data.get("is_active", False), "reason": STATUS_CHANGED_REASON},
+            reason=STATUS_CHANGED_REASON,
             record_name=f"{existing_user.first_name} {existing_user.last_name}"
         )
     except Exception as e:
@@ -759,7 +761,7 @@ async def export_users(
     )
     
     # Create filename with timestamp
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now().strftime(DATETIME_FILENAME)
     filename = f"users_{timestamp}.pdf"
     
     # Return PDF as streaming response

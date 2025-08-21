@@ -64,6 +64,7 @@ END_DATE_INVALID = "End date cannot be in the past or before the start date."
 
 MAILBOX_CONFIG_NOT_FOUND = "Mailbox configuration not found."
 
+# This constant is deprecated, use ISO_DATETIME_FORMAT from constants.date_formats instead
 DATE_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 SIGKILL = "SIGKILL"
@@ -110,3 +111,5 @@ USER_DUPLICATE_CLIENT_ASSIGNMENT = "User duplicate client assignment not allowed
 MAIL_BOX_CONFIG_CREATED = "Mail box config created successfully"
 MAIL_BOX_CONFIG_UPDATED = "Mail box config updated successfully"
 MAIL_BOX_STATUS_UPDATED = "Mail box status updated successfully"
+
+STATUS_CHANGED_REASON = "Status changed"

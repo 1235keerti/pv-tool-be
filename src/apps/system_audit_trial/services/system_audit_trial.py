@@ -27,6 +27,8 @@ from apps.system_audit_trial.models import AuditSession, AuditFieldChange
 from apps.system_audit_trial.schemas.response import AuditLogsListResponse, AuditSessionResponse
 from core.db import db_session, async_session
 from apps.system_audit_trial.constants import AuditLogModule, AuditLogOperationType
+from constants import DATETIME_READABLE
+from core.common_helpers import get_operation_type, extract_ip_address
 
 
 class SystemAuditTrialService:
@@ -42,32 +44,6 @@ class SystemAuditTrialService:
         session: Annotated[AsyncSession, Depends(db_session)],
     ) -> None:
         self.session = session
-    
-    def _get_operation_type(self, method: str) -> AuditLogOperationType:
-        """Map HTTP method to operation type."""
-        method_upper = method.upper()
-        if method_upper == "POST":
-            return AuditLogOperationType.ADD
-        elif method_upper in ["PUT", "PATCH"]:
-            return AuditLogOperationType.UPDATE
-    
-    def _extract_ip_address(self, request: Request) -> Optional[str]:
-        """Extract IP address from request."""
-        # Check for forwarded headers first (for proxy/load balancer scenarios)
-        forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for:
-            return forwarded_for.split(",")[0].strip()
-        
-        # Check for real IP header
-        real_ip = request.headers.get("X-Real-IP")
-        if real_ip:
-            return real_ip
-        
-        # Fallback to client host
-        if request.client:
-            return request.client.host
-        
-        return None
     
     def _create_field_changes_metadata(
         self,
@@ -150,8 +126,8 @@ class SystemAuditTrialService:
         session_id = str(ULID())
 
         # Extract operation details
-        operation_type = self._get_operation_type(request.method)
-        ip_address = self._extract_ip_address(request)
+        operation_type = get_operation_type(request.method)
+        ip_address = extract_ip_address(request)
         
         # Create audit session
         audit_session = AuditSession(
@@ -389,7 +365,7 @@ class SystemAuditTrialService:
                 ["Session ID", session.id, "From User ID", session.from_user.email],
                 ["To User ID", session.to_user.email if session.to_user else "N/A", "Module", session.module_name],
                 ["Operation", session.operation_type, "Reason", session.reason or "N/A"],
-                ["Date", session.date_of_operation.strftime("%Y-%m-%d %H:%M:%S"), "IP Address", session.ip_address or "N/A"]
+                ["Date", session.date_of_operation.strftime(DATETIME_READABLE), "IP Address", session.ip_address or "N/A"]
             ]
 
             # 4 columns: Label, Value, Label, Value
