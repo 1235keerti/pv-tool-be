@@ -9,6 +9,11 @@ from sentry_sdk.integrations.redis import RedisIntegration
 from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 from ulid import ULID
 
+from apps.document_intake.models.document_intake import (
+    DocumentIntakeHistory,
+    DocumentIntakeSource,
+    DocumentIntakeStatus,
+)
 from config import settings
 from core.common_helpers import (
     capture_exception,
@@ -16,7 +21,7 @@ from core.common_helpers import (
     fetch_outlook_settings,
     update_last_execution_date,
 )
-from core.db import redis
+from core.db import async_session, redis
 from core.exceptions import CustomException
 from core.types import FrequencyType, Providers
 from core.utils.email_utils import fetch_email_outlook
@@ -382,6 +387,32 @@ def pooling_mail_box(
         print(f"Frequency: {frequency}")
         print(f"mail_box_config_id: {mail_box_config_id}")
 
+        async def create_document_intake_entry(
+            email_body: str,
+            file_name: str = "no_attachment",
+            file_path: str = "no_attachment",
+            file_size: int | None = None,
+        ):
+            """Helper function to create document intake history entry"""
+            async with async_session() as session:
+                async with session.begin():
+                    request_id = str(ULID())
+                    doc_intake = DocumentIntakeHistory(
+                        status=DocumentIntakeStatus.PENDING,
+                        source=DocumentIntakeSource.SYSTEM_UPLOAD,
+                        email_body=email_body,
+                        file_name=file_name,
+                        file_path=file_path,
+                        file_size=file_size,
+                        doc_type_id="01K1AGGAEZAC16072DAMTBSXF2",
+                        request_id=request_id,
+                    )
+                    session.add(doc_intake)
+                    print(
+                        f"Created document intake entry - Request ID: {request_id}, File: {file_name}"
+                    )
+                    return request_id
+
         # Helper to get or create a running event loop
         def get_or_create_event_loop():
             """Get or create an event loop"""
@@ -433,40 +464,72 @@ def pooling_mail_box(
             )
 
             # Log the fetched emails details
-            print("\n" + "="*50)
+            print("\n" + "=" * 50)
             print(f"Email Fetch Summary at {datetime.now()}")
-            print("="*50)
+            print("=" * 50)
             print(f"Last Execution Date: {last_execution_date}")
             print(f"Total Emails Fetched: {len(list_of_items)}")
-            print("="*50 + "\n")
+            print("=" * 50 + "\n")
 
             # Print detailed information for each email
             for idx, email in enumerate(list_of_items, 1):
                 print(f"\nEmail #{idx}:")
-                print("-"*30)
+                print("-" * 30)
                 print(f"ID: {email['id']}")
                 print(f"From: {email['from']}")
                 print(f"Subject: {email['subject']}")
                 print(f"Received Date: {email['date']}")
-                
-                # Print attachment information
-                if email['attachment']:
-                    print(f"Number of Attachments: {len(email['attachment'])}")
-                    print("Attachment Names:")
-                    for fname in email['filename']:
-                        print(f"  - {fname}")
+
+                # Handle attachments and create entries
+                if email["attachment"]:
+                    num_attachments = len(email["attachment"])
+                    print(
+                        f"\nCreating {num_attachments} document intake entries for email attachments..."
+                    )
+
+                    for idx, fname in enumerate(email["filename"]):
+                        print(
+                            f"\nProcessing attachment {idx + 1} of {num_attachments}: {fname}"
+                        )
+
+                        # Get attachment size from the metadata
+                        file_size = email["attachment"][idx].get("size", None)
+                        if file_size:
+                            print(f"Attachment size: {file_size} bytes")
+
+                        # Create entry for each attachment
+                        loop = get_or_create_event_loop()
+                        request_id = loop.run_until_complete(
+                            create_document_intake_entry(
+                                email_body=email.get("body", ""),
+                                file_name=fname,
+                                file_path=fname,
+                                file_size=file_size,
+                            )
+                        )
+                        print(
+                            f"Created entry {idx + 1} of {num_attachments} with request ID: {request_id}"
+                        )
                 else:
-                    print("Attachments: None")
-                
+                    print(
+                        "\nNo attachments found. Creating single document intake entry..."
+                    )
+                    # Create single entry without attachment
+                    loop = get_or_create_event_loop()
+                    request_id = loop.run_until_complete(
+                        create_document_intake_entry(email_body=email.get("body", ""))
+                    )
+                    print(f"Created single entry with request ID: {request_id}")
+
                 # Print preview of email body
-                body_preview = email.get('body', '')[:200]  # First 200 characters
+                body_preview = email.get("body", "")[:200]  # First 200 characters
                 if body_preview:
                     print("\nBody Preview:")
                     print(f"{body_preview}...")
                 else:
                     print("\nBody: Empty")
-                
-                print("-"*30)
+
+                print("-" * 30)
 
             # Update last execution date to current time if emails were checked
             current_time = datetime.now(UTC).replace(tzinfo=None)

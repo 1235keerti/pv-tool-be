@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 from ulid import ULID
+
 import constants
 from apps.clients.models.clients import Clients
 from apps.mail_box_config.exceptions import (
@@ -126,6 +127,7 @@ class MailBoxService:
         # Mask the app password before returning
         if mail_box_config.app_password:
             from apps.mail_box_config.helper import mask_password
+
             mail_box_config.app_password = mask_password(mail_box_config.app_password)
 
         return mail_box_config
@@ -226,4 +228,22 @@ class MailBoxService:
             raise MailBoxConfigNotFound
         # Toggle the is_active status
         mail_box_config.is_active = not mail_box_config.is_active
+
+        # If mailbox is activated, schedule the celery task
+        if mail_box_config.is_active:
+
+            task_id = str(ULID())
+
+            pooling_mail_box.apply_async(
+                args=[mail_box_config_id, mail_box_config.frequency],
+                task_id=task_id,
+                eta=datetime.now(UTC).replace(tzinfo=None) + timedelta(seconds=10),
+            )
+
+            await redis.set(name=str(mail_box_config_id), value=task_id)
+
+            print(
+                f"Scheduled new pooling task for mailbox {mail_box_config_id} with task ID: {task_id}"
+            )
+
         return SuccessResponse(message=constants.MAIL_BOX_STATUS_UPDATED)
