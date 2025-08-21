@@ -1,6 +1,6 @@
 from typing import Optional
 
-from pydantic import Field, model_validator, validator
+from pydantic import Field, model_validator
 
 from apps.media.schemas.request import MediaRequest
 from core.common_helpers import validate_string_fields
@@ -21,14 +21,22 @@ class CreateClientRequest(CamelCaseModel):
 
     _validate_string_fields = model_validator(mode="before")(validate_string_fields)
 
-    @validator("code")
-    def validate_code(cls, v):
-        """Validate that code contains only alphanumeric characters and hyphens."""
-        if not v.replace("-", "").replace("_", "").isalnum():
-            raise ValueError(
-                "Code must contain only alphanumeric characters, hyphens, and underscores"
-            )
-        return v.upper()
+    # The code validation can be included in the model validator instead of a separate field validator.
+    @model_validator(mode="before")
+    def validate_code_and_trim(cls, values):
+        """Trim whitespace from 'name' and 'code' fields if present"""
+        if isinstance(values, dict):
+            if "name" in values and isinstance(values["name"], str):
+                values["name"] = values["name"].strip()
+            if "code" in values and isinstance(values["code"], str):
+                code = values["code"].strip()
+                # Validate that code contains only alphanumeric characters, hyphens, and underscores
+                if not code.replace("-", "").replace("_", "").isalnum():
+                    raise ValueError(
+                        "Code must contain only alphanumeric characters, hyphens, and underscores"
+                    )
+                values["code"] = code.upper()
+        return values
 
 
 class UpdateClientRequest(CamelCaseModel):
@@ -52,16 +60,23 @@ class UpdateClientRequest(CamelCaseModel):
 
     _validate_string_fields = model_validator(mode="before")(validate_string_fields)
 
-    @validator("code")
-    def validate_code(cls, v):
-        """Validate that code contains only alphanumeric characters and hyphens."""
-        if v is not None:
-            if not v.replace("-", "").replace("_", "").isalnum():
-                raise ValueError(
-                    "Code must contain only alphanumeric characters, hyphens, and underscores"
-                )
-            return v.upper()
-        return v
+    @model_validator(mode="before")
+    def strip_and_validate_fields(cls, values):
+        """Strip whitespace from 'name', 'code', 'description', and 'reason' if present"""
+        # Strip whitespace from 'name', 'code', 'description', and 'reason' if present
+        if isinstance(values, dict):
+            for field in ["name", "code", "description", "reason"]:
+                if field in values and isinstance(values[field], str):
+                    values[field] = values[field].strip()
+            # Validate code
+            code = values.get("code")
+            if code is not None:
+                if not code.replace("-", "").replace("_", "").isalnum():
+                    raise ValueError(
+                        "Code must contain only alphanumeric characters, hyphens, and underscores"
+                    )
+                values["code"] = code.upper()
+        return values
 
 
 class ListClientsRequest(CamelCaseModel):
