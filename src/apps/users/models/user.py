@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, List
 from sqlalchemy import JSON, ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from apps.system_audit_trial.models.system_audit_trial import AuditSession
 from core.db import Base
 from core.types import LoginActivityStatus
 from core.utils.mixins import TimeStampMixin, ULIDPrimaryKeyMixin, UserMixin
@@ -78,6 +79,18 @@ class Users(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
         back_populates="user",
         primaryjoin="Users.id == TenantUsers.user_id",
         cascade="all, delete-orphan",
+    )
+
+    audit_session_from_user: Mapped[List["AuditSession"]] = relationship(
+        "AuditSession",
+        back_populates="from_user",
+        primaryjoin="Users.id == AuditSession.from_user_id",
+    )
+
+    audit_session_to_user: Mapped[List["AuditSession"]] = relationship(
+        "AuditSession",
+        back_populates="to_user",
+        primaryjoin="Users.id == AuditSession.to_user_id",
     )
 
     def __str__(self) -> str:

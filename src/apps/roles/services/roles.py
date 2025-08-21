@@ -234,6 +234,8 @@ class RoleService:
         # Step 6: Set the updated_by field and updated_at field
         role.updated_by = user_id
         role.updated_at = datetime.now(UTC).replace(tzinfo=None)
+        await self.session.flush()
+        await self.session.refresh(role)
 
         # Step 7: Commit changes and return the updated role
         async with self.session.begin_nested():

@@ -27,6 +27,7 @@ from apps.modules.controllers import module_router
 from apps.permissions.controllers import permissions_router
 from apps.roles.controllers import roles_router
 from apps.users.controllers import user_router
+from apps.system_audit_trial.controllers import system_audit_trial_router
 from config import AppEnvironment, settings
 
 # from constants.config import rate_limiter_config
@@ -68,6 +69,7 @@ def init_routers(_app: FastAPI) -> None:
     base_router.include_router(setup_router)
     base_router.include_router(case_router)
     base_router.include_router(meddra_router)
+    base_router.include_router(system_audit_trial_router)
     _app.include_router(base_router, responses={422: {"model": BaseValidationResponse}})
 
 

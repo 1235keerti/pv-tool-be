@@ -2,6 +2,7 @@ import base64
 import json
 from datetime import datetime, timedelta, timezone
 
+from fastapi import Request
 import sentry_sdk
 from cryptography.fernet import Fernet
 from cryptography.hazmat.backends import default_backend
@@ -11,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from sqlalchemy import select
 
+from apps.system_audit_trial.constants import AuditLogOperationType
 import constants
 from apps.mail_box_config.models.credentials import MicrosoftCredentialsConfig
 from apps.mail_box_config.models.mail_box import MicrosoftMailBoxConfig
@@ -220,3 +222,31 @@ def compute_batch_size(cols: int) -> int:
     MAX_PARAMS = constants.MAX_PARAMS
     SAFETY = constants.SAFETY
     return max(1, min(constants.MAX_BATCH_SIZE, (MAX_PARAMS - SAFETY) // max(1, cols)))
+
+
+def get_operation_type(method: str) -> AuditLogOperationType:
+    """Map HTTP method to operation type."""
+    method_upper = method.upper()
+    if method_upper == "POST":
+        return AuditLogOperationType.ADD
+    elif method_upper in ["PUT", "PATCH"]:
+        return AuditLogOperationType.UPDATE
+
+    
+def extract_ip_address(request: Request) -> str | None:
+    """Extract IP address from request."""
+    # Check for forwarded headers first (for proxy/load balancer scenarios)
+    forwarded_for = request.headers.get("X-Forwarded-For")
+    if forwarded_for:
+        return forwarded_for.split(",")[0].strip()
+    
+    # Check for real IP header
+    real_ip = request.headers.get("X-Real-IP")
+    if real_ip:
+        return real_ip
+    
+    # Fallback to client host
+    if request.client:
+        return request.client.host
+    
+    return None

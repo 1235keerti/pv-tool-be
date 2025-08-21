@@ -4,17 +4,26 @@ It provides API endpoints for creating, updating, deleting, and retrieving roles
 """
 
 from typing import Annotated
+import logging
 
-from fastapi import APIRouter, Body, Depends, Path, Query, status
+from fastapi import APIRouter, Body, Depends, Path, Query, status, Request
 from fastapi_pagination import Page, Params
+from sqlalchemy.future import select
+from sqlalchemy.orm import selectinload
 
+from apps.modules.models.modules import Modules
+from apps.permissions.models.permissions import Permissions
 from apps.roles.constants import RolesSortBy
+from apps.roles.models.roles import RoleModulePermissionLink, Roles
 from apps.roles.schemas import BaseRoleResponse, CreateRoleRequest, UpdateRoleRequest
 from apps.roles.schemas.response import RoleResponse, RoleStatusResponse
 from apps.roles.services import RoleService
 from apps.users.models.user import Users
 from apps.users.utils import current_user, permission_required
 from core.utils.schema import BaseResponse
+from apps.system_audit_trial.constants import AuditLogModule
+from apps.system_audit_trial.services import SystemAuditTrialService
+from constants.messages import STATUS_CHANGED_REASON
 
 router = APIRouter(prefix="/roles", tags=["Roles"])
 
@@ -27,9 +36,11 @@ router = APIRouter(prefix="/roles", tags=["Roles"])
     dependencies=[Depends(permission_required(["roles"], ["role-management"]))],
 )
 async def create_role(
+    request: Request,
     body: Annotated[CreateRoleRequest, Body()],
     service: Annotated[RoleService, Depends()],
     user: Annotated[tuple[Users, str], Depends(current_user)],
+    audit_service: Annotated[SystemAuditTrialService, Depends()],
 ) -> BaseResponse[BaseRoleResponse]:
     """
     Create a new role.
@@ -48,13 +59,58 @@ async def create_role(
       - RoleAlreadyExistsError: If a role with the same name already exists.
     """
 
-    return BaseResponse(
-        data=await service.create_role(
-            **body.model_dump(),
-            client_id=user.get("client_id"),
-            user_id=user.get("user").id
-        )
+    role = await service.create_role(
+        **body.model_dump(),
+        client_id=user.get("client_id"),
+        user_id=user.get("user").id
     )
+
+    # Create audit trail for role creation (with error handling)
+    try:
+        # Get the created role with all relationships loaded
+        stmt = (
+            select(Roles)
+            .options(
+                selectinload(Roles.role_module_permission_links)
+                .selectinload(RoleModulePermissionLink.module),
+                selectinload(Roles.role_module_permission_links)
+                .selectinload(RoleModulePermissionLink.permission)
+            )
+            .filter_by(id=role.id)
+        )
+        result = await service.session.execute(stmt)
+        role_data = result.scalars().first()
+
+        new_data = {
+            "name": role_data.name,
+            "description": role_data.description,
+            "modules": {}
+        }
+
+        if role_data.role_module_permission_links:
+            for mp in role_data.role_module_permission_links:
+                if mp.module and mp.permission:
+                    module_name = mp.module.name
+                    if module_name not in new_data['modules']:
+                        new_data['modules'][module_name] = []
+                    new_data['modules'][module_name].append(mp.permission.name)
+
+        await audit_service.create_audit_trail(
+            request=request,
+            from_user_id=user.get("user").id,
+            to_user_id=None,
+            module_name=AuditLogModule.ROLE,
+            old_data=None,
+            new_data=new_data,
+            reason="",
+            record_name=body.name
+        )
+
+    except Exception as e:
+        logger = logging.getLogger(__name__)
+        logger.error(f"Failed to create audit trail for role creation: {str(e)}")
+
+    return BaseResponse(data=role)
 
 
 @router.get(
@@ -132,10 +188,12 @@ async def get_role_by_id(
     dependencies=[Depends(permission_required(["roles"], ["role-management"]))],
 )
 async def update_role(
+    request: Request,
     role_id: Annotated[str, Path()],
     body: Annotated[UpdateRoleRequest, Body()],
     service: Annotated[RoleService, Depends()],
     user: Annotated[tuple[Users, str], Depends(current_user)],
+    audit_service: Annotated[SystemAuditTrialService, Depends()],
 ) -> BaseResponse[RoleResponse]:
     """
     Update a role by its key.
@@ -156,14 +214,88 @@ async def update_role(
       - RoleAlreadyExistsError: If a role with the same name already exists.
 
     """
-    return BaseResponse(
-        data=await service.update_role(
-            role_id=role_id,
-            **body.model_dump(),
-            client_id=user.get("client_id"),
-            user_id=user.get("user").id
+    # Get existing role data for audit comparison
+    stmt = (
+        select(Roles)
+        .options(
+            selectinload(Roles.role_module_permission_links)
+            .selectinload(RoleModulePermissionLink.module),
+            selectinload(Roles.role_module_permission_links)
+            .selectinload(RoleModulePermissionLink.permission)
         )
+        .filter_by(id=role_id)
     )
+    result = await service.session.execute(stmt)
+    role_data = result.scalars().first()
+
+    old_data = {
+        "name": role_data.name,
+        "description": role_data.description,
+        "modules": {}
+    }
+
+    if role_data.role_module_permission_links:
+        for mp in role_data.role_module_permission_links:
+            if mp.module and mp.permission:
+                module_name = mp.module.name
+                if module_name not in old_data['modules']:
+                    old_data['modules'][module_name] = []
+                old_data['modules'][module_name].append(mp.permission.name)
+
+    role = await service.update_role(
+        role_id=role_id,
+        **body.model_dump(),
+        client_id=user.get("client_id"),
+        user_id=user.get("user").id
+    )
+
+    # Create audit trail for role update (with error handling)
+    async with service.session.begin_nested():
+        try:
+            # Get the updated role with all relationships loaded AFTER the update operation
+            stmt = (
+                select(Roles)
+                .options(
+                    selectinload(Roles.role_module_permission_links)
+                    .selectinload(RoleModulePermissionLink.module),
+                    selectinload(Roles.role_module_permission_links)
+                    .selectinload(RoleModulePermissionLink.permission)
+                )
+                .filter_by(id=role_id)
+            )
+            result = await service.session.execute(stmt)
+            updated_role_data = result.scalars().first()
+
+            new_data = {
+                "name": updated_role_data.name,
+                "description": updated_role_data.description,
+                "modules": {}
+            }
+                
+            if updated_role_data.role_module_permission_links:
+                for mp in updated_role_data.role_module_permission_links:
+                    if mp.module and mp.permission:
+                        module_name = mp.module.name
+                        if module_name not in new_data['modules']:
+                            new_data['modules'][module_name] = []
+                        new_data['modules'][module_name].append(mp.permission.name)
+
+            await audit_service.create_audit_trail(
+                request=request,
+                from_user_id=user.get("user").id,
+                to_user_id=None,
+                module_name=AuditLogModule.ROLE,
+                old_data=old_data,
+                new_data=new_data,
+                reason="",
+                record_name=body.name
+            )
+
+        except Exception as e:
+            logger = logging.getLogger(__name__)
+            logger.error(f"Failed to create audit trail for role update: {str(e)}")
+
+        return BaseResponse(data=role)
 
 
 @router.patch(
@@ -174,9 +306,11 @@ async def update_role(
     dependencies=[Depends(permission_required(["roles"], ["role-management"]))],
 )
 async def change_role_status(
+    request: Request,
     user: Annotated[tuple[Users, str], Depends(current_user)],
     role_id: Annotated[str, Path()],
     service: Annotated[RoleService, Depends()],
+    audit_service: Annotated[SystemAuditTrialService, Depends()],
 ) -> BaseResponse[RoleStatusResponse]:
     """
     Toggles the active status of a role by their ID.
@@ -193,8 +327,36 @@ async def change_role_status(
 
     """
 
-    return BaseResponse(
-        data=await service.change_role_status(
-            role_id=role_id, current_user_id=user.get("user").id
+    # Get existing role data for audit comparison
+    existing_role = await service.get_roles_by_ids([role_id], client_id=user.get("client_id"))
+    if existing_role:
+        existing_role = existing_role[0]
+        old_data = {
+            "is_active": existing_role.is_active
+        }
+        record_name = existing_role.name
+    else:
+        old_data = {}
+        record_name = ""
+
+    # Change role status
+    result = await service.change_role_status(role_id=role_id, current_user_id=user.get("user").id)
+    
+    # Create audit trail for role status change (with error handling)
+    try:
+        await audit_service.create_audit_trail(
+            request=request,
+            from_user_id=user.get("user").id,
+            to_user_id=None,
+            module_name=AuditLogModule.ROLE,
+            old_data=old_data,
+            new_data={"is_active": not old_data.get("is_active", False), "reason": STATUS_CHANGED_REASON},
+            reason=STATUS_CHANGED_REASON,
+            record_name=record_name
         )
-    )
+    except Exception as e:
+        # Log the audit trail error but don't fail the main operation
+        logger = logging.getLogger(__name__)
+        logger.error(f"Failed to create audit trail for role status change: {str(e)}")
+
+    return BaseResponse(data=result)

@@ -1,0 +1,474 @@
+"""
+Generic Audit Service for automatically tracking all API operations.
+This service creates audit sessions and field changes for every POST, PUT, PATCH request.
+"""
+
+from datetime import datetime, timezone
+import json
+from typing import Annotated, Any, Dict, Optional
+from ulid import ULID
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.platypus import KeepTogether, SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.lib import colors
+from io import BytesIO
+
+from fastapi import Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, and_
+from sqlalchemy.orm import selectinload
+from fastapi_pagination import Page, Params
+from fastapi_pagination.ext.sqlalchemy import paginate
+from datetime import datetime, timezone, timedelta
+from typing import List, Optional as OptionalType
+
+from apps.system_audit_trial.models import AuditSession, AuditFieldChange
+from apps.system_audit_trial.schemas.response import AuditLogsListResponse, AuditSessionResponse
+from core.db import db_session, async_session
+from apps.system_audit_trial.constants import AuditLogModule, AuditLogOperationType
+from constants import DATETIME_READABLE
+from core.common_helpers import get_operation_type, extract_ip_address
+
+
+class SystemAuditTrialService:
+    """
+    Generic audit service that automatically tracks all API operations.
+    
+    This service can be used as a dependency or called directly to create
+    audit trails for any operation across users, clients, roles, etc.
+    """
+    
+    def __init__(
+        self,
+        session: Annotated[AsyncSession, Depends(db_session)],
+    ) -> None:
+        self.session = session
+    
+    def _create_field_changes_metadata(
+        self,
+        old_data: Optional[Dict[str, Any]] = None,
+        new_data: Optional[Dict[str, Any]] = None,
+        record_name: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Create metadata JSON for field changes.
+        
+        Args:
+            old_data: Previous data (for updates)
+            new_data: New data (for creates/updates)
+            record_name: Name of the record being modified
+            
+        Returns:
+            Dictionary with field changes metadata
+        """
+        field_changes = []
+        
+        if old_data is None and new_data is not None:
+            # This is a CREATE operation
+            for field_name, new_value in new_data.items():
+                if new_value is not None:  # Only track non-null values
+                    field_changes.append({
+                        "fieldName": field_name,
+                        "oldValue": None,
+                        "newValue": str(new_value),
+                        "recordName": record_name
+                    })
+        
+        elif old_data is not None and new_data is not None:
+            # This is an UPDATE operation
+            all_fields = set(old_data.keys()) | set(new_data.keys())
+            
+            for field_name in all_fields:
+                old_value = old_data.get(field_name)
+                new_value = new_data.get(field_name)
+                
+                # Only track if there's an actual change
+                if old_value != new_value:
+                    field_changes.append({
+                        "fieldName": field_name,
+                        "oldValue": str(old_value) if old_value is not None else None,
+                        "newValue": str(new_value) if new_value is not None else None,
+                        "recordName": record_name
+                    })
+        
+        return field_changes
+    
+    async def create_audit_trail(
+        self,
+        request: Request,
+        from_user_id: str,
+        to_user_id: Optional[str] = None,
+        module_name: AuditLogModule = AuditLogModule.USERS,
+        old_data: Optional[Dict[str, Any]] = None,
+        new_data: Optional[Dict[str, Any]] = None,
+        reason: Optional[str] = None,
+        record_name: Optional[str] = None,
+    ) -> AuditSession:
+        """
+        Create a complete audit trail for an operation.
+        
+        Args:
+            request: FastAPI request object
+            from_user_id: ID of the user performing the operation
+            to_user_id: ID of the user being affected (if applicable)
+            module_name: Name of the module being operated on
+            old_data: Previous data (for updates)
+            new_data: New data (for creates/updates)
+            reason: Reason for the operation (from request body)
+            record_name: Name of the record being modified
+            
+        Returns:
+            Created AuditSession object
+        """
+
+        # Session ID
+        session_id = str(ULID())
+
+        # Extract operation details
+        operation_type = get_operation_type(request.method)
+        ip_address = extract_ip_address(request)
+        
+        # Create audit session
+        audit_session = AuditSession(
+            id=session_id,
+            from_user_id=from_user_id,
+            to_user_id=to_user_id,
+            module_name=module_name,
+            operation_type=operation_type,
+            reason=reason,
+            date_of_operation=datetime.now(timezone.utc),
+            ip_address=ip_address,
+            created_by=from_user_id,
+            updated_by=from_user_id
+        )
+        
+        # Create field changes metadata
+        field_changes_metadata = self._create_field_changes_metadata(
+            old_data=old_data,
+            new_data=new_data,
+            record_name=record_name
+        )
+        
+        # Create audit field change
+        audit_field_change = AuditFieldChange(
+            audit_session_id=session_id,
+            meta_data=field_changes_metadata,
+            created_by=from_user_id,
+            updated_by=from_user_id
+        )
+        
+        try:
+            # Always create a new session for audit trail to avoid conflicts
+            async with async_session() as new_session:
+                new_session.add(audit_session)
+                new_session.add(audit_field_change)
+                await new_session.commit()
+                    
+        except Exception as e:
+            # Log the error but don't fail the main operation
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"Failed to create audit trail: {str(e)}")
+            # Return the audit session object even if saving failed
+            return audit_session
+        
+        return audit_session
+
+    async def _fetch_audit_logs(
+        self,
+        from_date: OptionalType[datetime] = None,
+        to_date: OptionalType[datetime] = None,
+        module_name: OptionalType[str] = None,
+        operation_type: OptionalType[str] = None,
+        from_user_id: OptionalType[str] = None,
+        to_user_id: OptionalType[str] = None,
+        params: OptionalType[Params] = None
+    ):
+        """
+        Internal method to fetch audit logs with filters.
+        
+        Args:
+            from_date: Start date for filtering
+            to_date: End date for filtering
+            module_name: Filter by module name
+            operation_type: Filter by operation type
+            from_user_id: Filter by user who performed the operation
+            to_user_id: Filter by user who received the operation
+            params: Pagination parameters
+            
+        Returns:
+            Page of audit sessions
+        """
+        # Build base query
+        query = select(AuditSession).options(
+            selectinload(AuditSession.field_changes),
+            selectinload(AuditSession.from_user),
+            selectinload(AuditSession.to_user)
+        )
+        
+        # Apply filters
+        filters = []
+        
+        if from_date:
+            filters.append(AuditSession.date_of_operation >= from_date)
+        
+        if to_date:
+            # Add one day to include the entire end date
+            to_date_plus_one = to_date + timedelta(days=1)
+            filters.append(AuditSession.date_of_operation < to_date_plus_one)
+        
+        if module_name:
+            filters.append(AuditSession.module_name == module_name.value)
+        
+        if operation_type:
+            filters.append(AuditSession.operation_type == operation_type.value)
+        
+        if from_user_id:
+            filters.append(AuditSession.from_user_id == from_user_id)
+        
+        if to_user_id:
+            filters.append(AuditSession.to_user_id == to_user_id)
+        
+        if filters:
+            query = query.where(and_(*filters))
+        
+        # Order by date (newest first)
+        query = query.order_by(AuditSession.date_of_operation.desc())
+        
+        if params:
+            return await paginate(self.session, query, params)
+        else:
+            # Get all results without pagination
+            result = await self.session.execute(query)
+            audit_sessions = result.scalars().unique().all()
+            return audit_sessions
+
+    async def get_audit_logs(
+        self,
+        from_date: datetime,
+        to_date: datetime,
+        module_name: AuditLogModule,
+        operation_type: OptionalType[AuditLogOperationType] = None,
+        from_user_id: OptionalType[str] = None,
+        to_user_id: OptionalType[str] = None,
+        params: OptionalType[Params] = None
+    ) -> AuditLogsListResponse:
+        """
+        Get paginated audit logs with filters.
+        
+        Args:
+            from_date: Start date for filtering
+            to_date: End date for filtering
+            module_name: Filter by module name
+            operation_type: Filter by operation type
+            from_user_id: Filter by user who performed the operation
+            to_user_id: Filter by user who received the operation
+            params: Pagination parameters
+            
+        Returns:
+            Paginated audit sessions with field changes
+        """
+        audit_logs_page = await self._fetch_audit_logs(
+            from_date=from_date,
+            to_date=to_date,
+            module_name=module_name,
+            operation_type=operation_type,
+            from_user_id=from_user_id,
+            to_user_id=to_user_id,
+            params=params
+        )
+
+        return AuditLogsListResponse(
+            items=[AuditSessionResponse(
+                id=audit_log.id,
+                from_user_id=audit_log.from_user.email,
+                to_user_id=audit_log.to_user.email if audit_log.to_user else None,
+                module_name=audit_log.module_name,
+                operation_type=audit_log.operation_type,
+                reason=audit_log.reason,
+                date_of_operation=audit_log.date_of_operation,
+                ip_address=audit_log.ip_address,
+                field_changes=audit_log.field_changes.meta_data or []
+            ) for audit_log in audit_logs_page.items ],
+            total=audit_logs_page.total,
+            page=audit_logs_page.page,
+            size=audit_logs_page.size,
+            pages=audit_logs_page.pages
+        )
+
+    async def export_audit_logs(
+        self,
+        from_date: datetime,
+        to_date: datetime,
+        module_name: AuditLogModule,
+        operation_type: OptionalType[AuditLogOperationType] = None,
+        from_user_id: OptionalType[str] = None,
+        to_user_id: OptionalType[str] = None
+    ) -> bytes:
+        """
+        Export audit logs to PDF format.
+        
+        Args:
+            from_date: Start date for filtering
+            to_date: End date for filtering
+            module_name: Filter by module name
+            operation_type: Filter by operation type
+            from_user_id: Filter by user who performed the operation
+            to_user_id: Filter by user who received the operation
+            
+        Returns:
+            PDF file as bytes
+        """
+        # Fetch all audit logs without pagination
+        audit_sessions = await self._fetch_audit_logs(
+            from_date=from_date,
+            to_date=to_date,
+            module_name=module_name,
+            operation_type=operation_type,
+            from_user_id=from_user_id,
+            to_user_id=to_user_id
+        )
+        
+        # Generate PDF
+        return await self._generate_audit_pdf(audit_sessions)
+
+    async def _generate_audit_pdf(self, audit_sessions):
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=landscape(A4),
+            rightMargin=20,
+            leftMargin=20,
+            topMargin=30,
+            bottomMargin=20
+        )
+        story = []
+
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle('TitleStyle', parent=styles['Heading1'], fontSize=18, alignment=1, spaceAfter=25)
+        header_style = ParagraphStyle('HeaderStyle', parent=styles['Heading2'], fontSize=14, textColor=colors.darkblue, spaceAfter=15)
+        field_header_style = ParagraphStyle('FieldHeaderStyle', parent=styles['Heading4'], fontSize=11, textColor=colors.darkgreen, spaceAfter=8)
+        wrap_style = ParagraphStyle('WrapStyle', fontSize=9, leading=11)
+        normal_style = styles['Normal']
+
+        story.append(Paragraph("System Audit Trail Report", title_style))
+        story.append(Spacer(1, 15))
+        story.append(Paragraph(f"Total Audit Sessions: {len(audit_sessions)}", styles['Heading3']))
+        story.append(Spacer(1, 20))
+
+        for i, session in enumerate(audit_sessions, 1):
+            session_flow = []
+            session_flow.append(Paragraph(f"Session {i}", header_style))
+
+            session_info = [
+                ["Session ID", session.id, "From User ID", session.from_user.email],
+                ["To User ID", session.to_user.email if session.to_user else "N/A", "Module", session.module_name],
+                ["Operation", session.operation_type, "Reason", session.reason or "N/A"],
+                ["Date", session.date_of_operation.strftime(DATETIME_READABLE), "IP Address", session.ip_address or "N/A"]
+            ]
+
+            # 4 columns: Label, Value, Label, Value
+            col_widths = [2.0 * inch, 3.25 * inch, 2.0 * inch, 3.25 * inch]
+
+
+            session_table = Table(session_info, colWidths=col_widths, hAlign='LEFT')
+            session_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (0, -1), colors.darkgrey),
+                ('BACKGROUND', (2, 0), (2, -1), colors.darkgrey),
+
+                ('TEXTCOLOR', (0, 0), (0, -1), colors.black),
+                ('TEXTCOLOR', (2, 0), (2, -1), colors.black),
+
+                ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+                ('FONTNAME', (2, 0), (2, -1), 'Helvetica-Bold'),
+
+                ('ALIGN', (0, 0), (0, -1), 'RIGHT'),
+                ('ALIGN', (2, 0), (2, -1), 'RIGHT'),
+                ('ALIGN', (1, 0), (1, -1), 'LEFT'),
+                ('ALIGN', (3, 0), (3, -1), 'LEFT'),
+
+                ('FONTNAME', (1, 0), (1, -1), 'Helvetica'),
+                ('FONTNAME', (3, 0), (3, -1), 'Helvetica'),
+
+                ('FONTSIZE', (0, 0), (-1, -1), 9),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ]))
+            session_flow.append(session_table)
+            session_flow.append(Spacer(1, 15))
+
+            if session.field_changes:
+                session_flow.append(Paragraph("Field Changes:", field_header_style))
+
+                all_field_changes = session.field_changes.meta_data or []
+                if all_field_changes:
+                    field_table_data = [
+                        [
+                            Paragraph("<b>Field Name</b>", wrap_style),
+                            Paragraph("<b>Old Value</b>", wrap_style),
+                            Paragraph("<b>New Value</b>", wrap_style),
+                            Paragraph("<b>Record Name</b>", wrap_style)
+                        ]
+                    ]
+
+                    for change in all_field_changes:
+                        field_name = change.get("fieldName", "Unknown")
+                        old_value = change.get("oldValue")
+                        new_value = change.get("newValue")
+                        record_name = change.get("recordName", "N/A")
+
+                        def format_json(value):
+                            if value is not None:
+                                try:
+                                    if isinstance(value, str) and value.startswith("{"):
+                                        obj = json.loads(value.replace("'", '"'))
+                                        return "{ " + ", ".join(f"{k}: {v}" for k, v in obj.items()) + " }"
+                                    return str(value)
+                                except:
+                                    return str(value)
+                            return "N/A"
+
+                        old_val_str = format_json(old_value)
+                        new_val_str = format_json(new_value)
+
+                        field_table_data.append([
+                            Paragraph(field_name, wrap_style),
+                            Paragraph(old_val_str, wrap_style),
+                            Paragraph(new_val_str, wrap_style),
+                            Paragraph(record_name, wrap_style)
+                        ])
+
+                    field_col_widths = [1.5 * inch, 3.0 * inch, 3.0 * inch, 3.0 * inch]
+
+                    field_table = Table(field_table_data, colWidths=field_col_widths, hAlign='LEFT')
+                    field_table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), colors.lightblue),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), colors.black),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, 0), 10),
+                        ('FONTSIZE', (0, 1), (-1, -1), 9),
+                        ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+                        ('ALIGN', (0, 1), (-1, -1), 'LEFT'),
+                        ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+                        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                        ('LEFTPADDING', (0, 0), (-1, -1), 6),
+                        ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+                        ('TOPPADDING', (0, 0), (-1, -1), 4),
+                        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+                        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.whitesmoke]),
+                    ]))
+
+                    session_flow.append(field_table)
+                    session_flow.append(Spacer(1, 15))
+
+            story.append(KeepTogether(session_flow))
+
+            if i < len(audit_sessions):
+                story.append(Paragraph("─" * 200, normal_style))
+                story.append(Spacer(1, 20))
+
+        doc.build(story)
+        buffer.seek(0)
+        return buffer.getvalue()

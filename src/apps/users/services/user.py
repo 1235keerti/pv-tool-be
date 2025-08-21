@@ -5,6 +5,12 @@ import json
 from datetime import datetime
 from io import BytesIO
 from typing import Annotated, Any, Optional
+from io import BytesIO
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.lib import colors
 
 from fastapi import Depends, Request, status
 from fastapi_pagination import Page, Params
@@ -56,6 +62,7 @@ from apps.users.schemas.response import (
 )
 from config import settings
 from constants.messages import INVALID_TOKEN, SUCCESS, UNAUTHORIZED
+from constants import DATE_ONLY
 from core.auth import access
 from core.common_helpers import create_tokens
 from core.db import db_session, redis
@@ -178,6 +185,104 @@ class UserService:
         self.session = session
         self.role_service = role_service
 
+    async def fetch_users(
+        self,
+        params: Params | None = None,
+        user_ids: list[str] | None = None,
+        search: str | None = None,
+        role_slug: str | None = None,
+        client_slug: str | None = None,
+        sortby: UserSortBy | None = None,
+        is_active: bool | None = None,
+    ):
+        """
+        Internal method to fetch users with filters.
+
+        Args:
+          - params (Params | None): Optional pagination parameters.
+          - user_ids (list[str] | None): Optional list of user IDs to filter.
+          - search (str | None): Optional filter by email address or phone number.
+          - role_slug (str | None): Optional filter by user role.
+          - client_slug (str | None): Optional filter by client.
+          - sortby (UserSortBy | None): Optional sorting field and direction.
+          - is_active (bool | None): Optional filter by active status.
+
+        Returns:
+          - list[Users]: A list of users.
+
+        Raises:
+          - UserNotFoundError: If no user with the provided ID is found.
+
+        """
+        query = (
+            select(Users)
+            .options(
+                load_only(
+                    Users.id,
+                    Users.email,
+                    Users.phone,
+                    Users.is_active,
+                    Users.description,
+                    Users.meta_data,
+                    Users.first_name,
+                    Users.last_name,
+                    Users.created_at,
+                    Users.updated_at,
+                    Users.created_by,
+                    Users.updated_by,
+                ),
+                selectinload(Users.role_links).selectinload(UserRoleLink.role),
+                selectinload(Users.role_links).selectinload(UserRoleLink.client),
+            )
+            .where(Users.deleted_at.is_(None))
+        )
+
+        if user_ids:
+            query = query.where(Users.id.in_(user_ids))
+
+        if search:
+            query = query.where(
+                or_(
+                    Users.email.ilike(f"%{search}%"),
+                    Users.first_name.ilike(f"%{search}%"),
+                    Users.last_name.ilike(f"%{search}%"),
+                    Users.phone.ilike(f"%{search}%"),
+                )
+            )
+
+        if role_slug:
+            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(Roles, UserRoleLink.role_id == Roles.id).where(Roles.slug.ilike(f"%{role_slug}%"))
+
+        if client_slug:
+            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(Clients, UserRoleLink.client_id == Clients.id).where(Clients.slug.ilike(f"%{client_slug}%"))
+
+        if is_active is not None:
+            query = query.where(Users.is_active == is_active)
+
+        if sortby in [UserSortBy.ROLE_DESC, UserSortBy.ROLE_ASC]:
+            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(Roles, UserRoleLink.role_id == Roles.id)
+
+        sort_options = {
+            UserSortBy.NAME_DESC: Users.first_name.desc(),
+            UserSortBy.NAME_ASC: Users.first_name.asc(),
+            UserSortBy.EMAIL_DESC: Users.email.desc(),
+            UserSortBy.EMAIL_ASC: Users.email.asc(),
+            UserSortBy.ROLE_DESC: Roles.name.desc(),
+            UserSortBy.ROLE_ASC: Roles.name.asc(),
+            UserSortBy.CREATED_AT_DESC: Users.created_at.desc(),
+            UserSortBy.CREATED_AT_ASC: Users.created_at.asc(),
+        }
+
+        sort_order = sort_options.get(sortby, Users.created_at.desc())
+        query = query.order_by(sort_order)
+
+        if params:
+            return await paginate(self.session, query, params)
+        else:
+            result = await self.session.execute(query)
+            users = result.scalars().unique().all()
+            return users
+
     async def create_user(
         self,
         first_name: str,
@@ -231,9 +336,7 @@ class UserService:
                 updated_by=user_id,
             )
             self.session.add(user)
-
-        async with self.session.begin_nested():
-            await self.session.refresh(user)
+            await self.session.commit()
 
         return CreateUserResponse(
             id=user.id,
@@ -445,79 +548,15 @@ class UserService:
           - UserNotFoundError: If no user with the provided username is found.
 
         """
-        query = (
-            select(Users)
-            .options(
-                load_only(
-                    Users.id,
-                    Users.email,
-                    Users.phone,
-                    Users.is_active,
-                    Users.description,
-                    Users.meta_data,
-                    Users.first_name,
-                    Users.last_name,
-                    Users.created_at,
-                    Users.updated_at,
-                    Users.created_by,
-                    Users.updated_by,
-                ),
-                selectinload(Users.role_links).selectinload(UserRoleLink.role),
-                selectinload(Users.role_links).selectinload(UserRoleLink.client),
-            )
-            .where(Users.deleted_at.is_(None))
+        pagination = await self.fetch_users(
+            params=page_param,
+            user_ids=user_ids,
+            search=search,
+            role_slug=role_slug,
+            client_slug=client_slug,
+            sortby=sortby,
+            is_active=is_active
         )
-
-        if user_ids:
-            query = query.where(Users.id.in_(user_ids))
-
-        if search:
-            query = query.where(
-                or_(
-                    Users.email.ilike(f"%{search}%"),
-                    Users.first_name.ilike(f"%{search}%"),
-                    Users.last_name.ilike(f"%{search}%"),
-                    Users.phone.ilike(f"%{search}%"),
-                )
-            )
-
-        if role_slug:
-            query = (
-                query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
-                .join(Roles, UserRoleLink.role_id == Roles.id)
-                .where(Roles.slug.ilike(f"%{role_slug}%"))
-            )
-
-        if client_slug:
-            query = (
-                query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
-                .join(Clients, UserRoleLink.client_id == Clients.id)
-                .where(Clients.slug.ilike(f"%{client_slug}%"))
-            )
-
-        if is_active is not None:
-            query = query.where(Users.is_active == is_active)
-
-        if sortby in [UserSortBy.ROLE_DESC, UserSortBy.ROLE_ASC]:
-            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(
-                Roles, UserRoleLink.role_id == Roles.id
-            )
-
-        sort_options = {
-            UserSortBy.NAME_DESC: Users.first_name.desc(),
-            UserSortBy.NAME_ASC: Users.first_name.asc(),
-            UserSortBy.EMAIL_DESC: Users.email.desc(),
-            UserSortBy.EMAIL_ASC: Users.email.asc(),
-            UserSortBy.ROLE_DESC: Roles.name.desc(),
-            UserSortBy.ROLE_ASC: Roles.name.asc(),
-            UserSortBy.CREATED_AT_DESC: Users.created_at.desc(),
-            UserSortBy.CREATED_AT_ASC: Users.created_at.asc(),
-        }
-
-        sort_order = sort_options.get(sortby, Users.created_at.desc())
-        query = query.order_by(sort_order)
-
-        pagination = await paginate(self.session, query, page_param)
         items = []
 
         for user in pagination.items:
@@ -983,6 +1022,140 @@ class UserService:
             role=role_data,
             is_active=user.is_active,
         )
+
+    async def export_users(
+        self,
+        user_ids: list[str] | None = None,
+        search: str | None = None,
+        role: str | None = None,
+        client: str | None = None,
+        is_active: bool | None = None,
+        sortby: UserSortBy | None = None,
+    ) -> bytes:
+        """
+        Exports users to a PDF file.
+
+        Args:
+            user_ids: Filter by user IDs
+            search: Filter by search query
+            role: Filter by role
+            client: Filter by client
+            is_active: Filter by active status
+            sortby: Sort by field and direction
+            
+        Returns:
+            PDF file as bytes
+        """
+
+        # Fetch all users without pagination
+        users = await self.fetch_users(
+            user_ids=user_ids,
+            search=search,
+            role_slug=role,
+            client_slug=client,
+            is_active=is_active,
+            sortby=sortby
+        )
+        
+        for user in users:
+            # Build assigns from role_links
+            assigns = []
+            if user.role_links:
+                for role_link in user.role_links:
+                    if role_link.role and role_link.client:
+                        assigns.append(UserAssignmentsResponse(
+                            role=RoleResponse(id=role_link.role.id, name=role_link.role.name) if role_link.role else None,
+                            client=ClientResponse(id=role_link.client.id, name=role_link.client.name) if role_link.client else None
+                        ))
+            user.assigns = assigns
+
+        # Generate PDF
+        return await self._generate_users_pdf(users)
+
+    async def _generate_users_pdf(self, users) -> bytes:
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=landscape(A4),
+            rightMargin=20,
+            leftMargin=20,
+            topMargin=30,
+            bottomMargin=20
+        )
+        story = []
+
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle('TitleStyle', parent=styles['Heading1'], fontSize=18, alignment=1, spaceAfter=25)
+        header_style = ParagraphStyle('HeaderStyle', parent=styles['Heading2'], fontSize=14, textColor=colors.darkblue, spaceAfter=15)
+        normal_style = styles['Normal']
+
+        story.append(Paragraph("Users Report", title_style))
+        story.append(Spacer(1, 15))
+        story.append(Paragraph(f"Total Users: {len(users)}", styles['Heading3']))
+        story.append(Spacer(1, 20))
+
+        for i, user in enumerate(users, 1):
+            story.append(Paragraph(f"User {i}: {user.first_name} {user.last_name}", header_style))
+            
+            # User basic info
+            user_info = [
+                ["First Name", user.first_name or "N/A", "Last Name", user.last_name or "N/A"],
+                ["Email", user.email or "N/A", "Phone", user.phone or "N/A"],
+                ["Status", "Active" if user.is_active else "Inactive", "Created", user.created_at.strftime(DATE_ONLY) if user.created_at else "N/A"]
+            ]
+            
+            col_widths = [2.0 * inch, 3.25 * inch, 2.0 * inch, 3.25 * inch]
+            user_table = Table(user_info, colWidths=col_widths, hAlign='LEFT')
+            user_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (0, -1), colors.darkgrey),
+                ('BACKGROUND', (2, 0), (2, -1), colors.darkgrey),
+                ('TEXTCOLOR', (0, 0), (0, -1), colors.black),
+                ('TEXTCOLOR', (2, 0), (2, -1), colors.black),
+                ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+                ('FONTNAME', (2, 0), (2, -1), 'Helvetica-Bold'),
+                ('ALIGN', (0, 0), (0, -1), 'RIGHT'),
+                ('ALIGN', (2, 0), (2, -1), 'RIGHT'),
+                ('ALIGN', (1, 0), (1, -1), 'LEFT'),
+                ('ALIGN', (3, 0), (3, -1), 'LEFT'),
+                ('FONTNAME', (1, 0), (1, -1), 'Helvetica'),
+                ('FONTNAME', (3, 0), (3, -1), 'Helvetica'),
+                ('FONTSIZE', (0, 0), (-1, -1), 9),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ]))
+            story.append(user_table)
+            story.append(Spacer(1, 15))
+            
+            # User assignments
+            if user.assigns:
+                story.append(Paragraph("Client & Role Assignments:", styles['Heading4']))
+                story.append(Spacer(1, 10))
+                assigns_data = [["Client", "Role"]]
+                for assign in user.assigns:
+                    client_name = assign.client.name if assign.client else "N/A"
+                    role_name = assign.role.name if assign.role else "N/A"
+                    assigns_data.append([client_name, role_name])
+                
+                assigns_table = Table(assigns_data, colWidths=[4.0 * inch, 4.0 * inch])
+                assigns_table.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.darkblue),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                    ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                    ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                    ('FONTSIZE', (0, 0), (-1, -1), 10),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                    ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+                ]))
+                story.append(assigns_table)
+            else:
+                story.append(Paragraph("No client/role assignments", styles['Normal']))
+            
+            story.append(Spacer(1, 20))
+
+        doc.build(story)
+        buffer.seek(0)
+        return buffer.getvalue()
 
     async def refresh_token(
         self, token: dict, refresh_token: str | None
