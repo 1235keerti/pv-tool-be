@@ -8,6 +8,8 @@ class ClientSortBy(StrEnum):
 
 
 class ClientMessage(StrEnum):
+    """Define enum type for client message"""
+
     CLIENT_ALREADY_EXISTS = "Client already exists!"
     CLIENT_NOT_EXISTS = "Client does not exists!"
     DESCRIPTION = "Please provide a description."

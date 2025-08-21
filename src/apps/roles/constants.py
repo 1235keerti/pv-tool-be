@@ -9,6 +9,11 @@ class RolesSortBy(StrEnum):
 
 
 class RoleMessage(StrEnum):
+    """Define enum type for role message"""
+
     ROLE_ALREADY_EXISTS = "Role already exists!"
     ROLE_NOT_EXISTS = "Role does not exists!"
     ROLE_ASSIGNED_FOUND = "Role assigned to user.You are Not allow to delete"
+
+
+MISSING_MODULE_PERMISSIONS = "At least one module permission is required"

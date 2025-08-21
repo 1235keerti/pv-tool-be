@@ -51,7 +51,7 @@ class ClientService:
         Get all global clients.
         """
         clients = await self.session.scalars(
-            select(Clients).where(Clients.deleted_at.is_(None))
+            select(Clients).where(and_(Clients.deleted_at.is_(None), Clients.is_active))
         )
         return [
             GlobalClientResponse(id=client.id, name=client.name) for client in clients
