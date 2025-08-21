@@ -2,16 +2,24 @@
 
 import copy
 import json
-from typing import Annotated, Any
+from datetime import datetime
+from io import BytesIO
+from typing import Annotated, Any, Optional
 
-from fastapi import Depends, status
+from fastapi import Depends, Request, status
 from fastapi_pagination import Page, Params
+from fastapi_pagination.bases import AbstractPage
 from fastapi_pagination.ext.sqlalchemy import paginate
 from pydantic import EmailStr
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
-from starlette.responses import JSONResponse, RedirectResponse
+from starlette.responses import JSONResponse, RedirectResponse, StreamingResponse
 
 from apps.clients.models.clients import Clients
 from apps.modules.models.modules import Modules
@@ -30,12 +38,14 @@ from apps.users.exceptions import (
     UserNotFoundException,
 )
 from apps.users.models import UserRoleLink, Users
-from apps.users.schemas.request import UserClientAssignment
+from apps.users.models.user import LoginActivity
+from apps.users.schemas.request import LoginActivityCreate, UserClientAssignment
 from apps.users.schemas.response import (
     AssignUserClientsResponse,
     ClientResponse,
     CreateUserResponse,
     ListUserResponse,
+    LoginActivityOut,
     RoleResponse,
     UpdateUserResponse,
     UserAssignmentsResponse,
@@ -50,7 +60,9 @@ from core.auth import access
 from core.common_helpers import create_tokens
 from core.db import db_session, redis
 from core.exceptions import InvalidJWTTokenException, UnauthorizedError
+from core.types import LoginActivityStatus
 from core.utils.hashing import Hash
+from core.utils.login_logger import log_login_activity
 from core.utils.set_cookies import create_user_token_caching
 
 
@@ -66,7 +78,9 @@ class MicrosoftSSOService:
         """
         self.session = session
 
-    async def sso_user(self, token: str, client_slug: str, **kwargs) -> dict[str, str]:
+    async def sso_user(
+        self, client_slug: str, request: Request, **kwargs
+    ) -> dict[str, str]:
         """
         Handle Microsoft OAuth callback and authenticate user
 
@@ -100,9 +114,31 @@ class MicrosoftSSOService:
             )
 
             if not user:
+                await log_login_activity(
+                    self.session,
+                    LoginActivityCreate(
+                        user_id=None,
+                        client_id=client_slug,
+                        status=LoginActivityStatus.FAILED,
+                        activity="System Login",
+                        reason=f"Failed to login, user not found: {email}",
+                        ip_address=request.client.host,
+                    ),
+                )
                 raise UserNotFoundException
 
             if user.is_active is False:
+                await log_login_activity(
+                    self.session,
+                    LoginActivityCreate(
+                        user_id=user.id,
+                        client_id=client_slug,
+                        status=LoginActivityStatus.FAILED,
+                        activity="System Login",
+                        reason=f"Failed to login, user is not active: {email}",
+                        ip_address=request.client.host,
+                    ),
+                )
                 raise UnauthorizedError
 
             res = await create_tokens(user_id=user.id, client_slug=client_slug)
@@ -115,7 +151,17 @@ class MicrosoftSSOService:
             )
 
             redirect_link = f"{settings.LOGIN_REDIRECT_URL}?accessToken={access_token}&refreshToken={refresh_token}"
-
+            await log_login_activity(
+                self.session,
+                LoginActivityCreate(
+                    user_id=user.id,
+                    client_id=client_slug,
+                    status=LoginActivityStatus.SUCCESS,
+                    activity="System Login",
+                    reason="User logged in successfully",
+                    ip_address=request.client.host,
+                ),
+            )
             return RedirectResponse(url=redirect_link)
         except Exception as e:
             raise e
@@ -1008,7 +1054,7 @@ class UserService:
 
         raise InvalidJWTTokenException(INVALID_TOKEN)
 
-    async def logout(self, access_token: str) -> None:
+    async def logout(self, access_token: str, request: Request) -> None:
         """
         Logout
         """
@@ -1035,3 +1081,207 @@ class UserService:
 
         await redis.delete(key)
         await redis.delete(Hash.make(refresh_token))
+        await log_login_activity(
+            self.session,
+            LoginActivityCreate(
+                user_id=user_id,
+                client_id=client_slug,
+                status=LoginActivityStatus.LOGOUT,
+                activity="System Logout",
+                reason="User logged out successfully",
+                ip_address=request.client.host,
+            ),
+        )
+
+    def _build_login_activity_query(
+        self,
+        start_date: datetime,
+        end_date: datetime,
+        user_id: Optional[str] = None,
+        client_id: Optional[str] = None,
+        status: Optional[str] = None,
+        activity: Optional[str] = None,
+    ):
+        """
+        Build login activity query.
+        """
+        filters = [
+            LoginActivity.timestamp >= start_date,
+            LoginActivity.timestamp <= end_date,
+        ]
+
+        if user_id:
+            filters.append(LoginActivity.user_id == user_id)
+        if client_id:
+            filters.append(LoginActivity.client_id == client_id)
+        if status:
+            filters.append(LoginActivity.status == status)
+        if activity:
+            filters.append(LoginActivity.activity.ilike(f"%{activity}%"))
+
+        return (
+            select(LoginActivity)
+            .options(
+                selectinload(LoginActivity.user), selectinload(LoginActivity.client)
+            )
+            .where(and_(*filters))
+            .order_by(LoginActivity.timestamp.desc())
+        )
+
+    async def get_all_login_activities(
+        self,
+        page_param: Params,
+        start_date: datetime,
+        end_date: datetime,
+        user_id: Optional[str] = None,
+        client_id: Optional[str] = None,
+        status: Optional[str] = None,
+        activity: Optional[str] = None,
+    ) -> Page[LoginActivityOut]:
+        """
+        Get all login activities.
+        """
+        query = self._build_login_activity_query(
+            start_date=start_date,
+            end_date=end_date,
+            user_id=user_id,
+            client_id=client_id,
+            status=status,
+            activity=activity,
+        )
+
+        raw_page: AbstractPage = await paginate(self.session, query, params=page_param)
+
+        # Convert ORM -> Pydantic
+        return Page[LoginActivityOut].construct(
+            items=[LoginActivityOut.model_validate(item) for item in raw_page.items],
+            total=raw_page.total,
+            page=raw_page.page,
+            size=raw_page.size,
+            pages=raw_page.pages,
+        )
+
+    def generate_login_activity_pdf(self, activities: list) -> bytes:
+        """
+        Generate login activity PDF.
+        """
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=landscape(A4),
+            rightMargin=20,
+            leftMargin=20,
+            topMargin=20,
+            bottomMargin=20,
+        )
+        story = []
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle("Title", parent=styles["Heading1"], alignment=1)
+
+        wrap_style = ParagraphStyle(
+            name="WrapStyle", fontSize=9, leading=11, wordWrap="LTR"
+        )
+
+        story.append(Paragraph("Login Activity Report", title_style))
+        story.append(Spacer(1, 12))
+
+        data = [
+            [
+                "Sr.",
+                "User Name",
+                "Client Name",
+                "IP Address",
+                "Action",
+                "Reason",
+                "Activity",
+            ]
+        ]
+
+        for idx, entry in enumerate(activities, start=1):
+            data.append(
+                [
+                    str(idx),
+                    Paragraph(
+                        (
+                            f"{entry.user.first_name} {entry.user.last_name}"
+                            if entry.user
+                            else "N/A"
+                        ),
+                        wrap_style,
+                    ),
+                    Paragraph(entry.client.name if entry.client else "N/A", wrap_style),
+                    Paragraph(entry.ip_address or "N/A", wrap_style),
+                    Paragraph(entry.status, wrap_style),
+                    Paragraph(entry.reason or "N/A", wrap_style),
+                    Paragraph(entry.activity, wrap_style),
+                ]
+            )
+
+        col_widths = [
+            0.5 * inch,
+            1.8 * inch,
+            1.8 * inch,
+            1.4 * inch,
+            1.2 * inch,
+            2.8 * inch,
+            2.0 * inch,
+        ]
+
+        table = Table(data, colWidths=col_widths)
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.lightblue),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.black),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, 0), 11),
+                    ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+                    ("FONTSIZE", (0, 1), (-1, -1), 9),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    (
+                        "ROWBACKGROUNDS",
+                        (0, 1),
+                        (-1, -1),
+                        [colors.whitesmoke, colors.white],
+                    ),
+                ]
+            )
+        )
+
+        story.append(table)
+        doc.build(story)
+        buffer.seek(0)
+        return buffer.getvalue()
+
+    async def export_login_activities(
+        self,
+        start_date: datetime,
+        end_date: datetime,
+        user_id: Optional[str] = None,
+        client_id: Optional[str] = None,
+        status: Optional[str] = None,
+        activity: Optional[str] = None,
+    ) -> StreamingResponse:
+        """
+        Export login activities as PDF.
+        """
+        query = self._build_login_activity_query(
+            start_date=start_date,
+            end_date=end_date,
+            user_id=user_id,
+            client_id=client_id,
+            status=status,
+            activity=activity,
+        )
+        result = await self.session.execute(query)
+        records = result.scalars().all()
+
+        pdf_data = self.generate_login_activity_pdf(records)
+        return StreamingResponse(
+            BytesIO(pdf_data),
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": "attachment; filename=login_activities.pdf"
+            },
+        )

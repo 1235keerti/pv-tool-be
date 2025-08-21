@@ -1,6 +1,7 @@
 """Controller for user."""
 
 import logging
+from datetime import datetime
 from typing import Annotated
 
 from authlib.integrations.base_client.errors import OAuthError
@@ -21,6 +22,7 @@ from apps.users.schemas.response import (
     AssignUserClientsResponse,
     CreateUserResponse,
     ListUserResponse,
+    LoginActivityOut,
     UpdateUserResponse,
     UserSelfResponse,
     UserStatusResponse,
@@ -126,9 +128,7 @@ async def auth(
                         f"Successfully got user data from Microsoft: {user_data.get('email')}"
                     )
                     return await service.sso_user(
-                        token=token.get("id_token"),
-                        client_slug=client_slug,
-                        **user_data,
+                        client_slug=client_slug, request=request, **user_data
                     )
 
                 except OAuthError as oauth_error:
@@ -260,6 +260,7 @@ async def refresh_token_handler(
     dependencies=[Depends(current_user)],
 )
 async def logout(
+    request: Request,
     service: Annotated[UserService, Depends()],
     access_token: Annotated[
         HTTPAuthorizationCredentials, Depends(HttpBearer(auto_error=False))
@@ -269,8 +270,71 @@ async def logout(
     Logout endpoint.
     :return: Success response.
     """
-    await service.logout(access_token.credentials)
+    await service.logout(access_token.credentials, request)
     return BaseResponse(data=SuccessResponse())
+
+
+@router.get(
+    "/login-activities",
+    status_code=status.HTTP_200_OK,
+    name="List Login Activities",
+    operation_id="list-login-activities",
+    response_model=BaseResponse[list[LoginActivityOut]],
+)
+async def get_all_login_activities(
+    param: Annotated[Params, Depends()],
+    user: Annotated[tuple[Users, str], Depends(current_user)],
+    service: Annotated[UserService, Depends()],
+    start_date: Annotated[datetime, Query(...)],
+    end_date: Annotated[datetime, Query(...)],
+    user_id: Annotated[str | None, Query()] = None,
+    client_id: Annotated[str | None, Query()] = None,
+    status: Annotated[str | None, Query()] = None,
+    activity: Annotated[str | None, Query()] = None,
+) -> BaseResponse[Page[LoginActivityOut]]:
+    """
+    Get all login activities.
+    """
+    return BaseResponse(
+        data=await service.get_all_login_activities(
+            page_param=param,
+            start_date=start_date,
+            end_date=end_date,
+            user_id=user_id,
+            client_id=client_id,
+            status=status,
+            activity=activity,
+        )
+    )
+
+
+@router.get(
+    "/login-activities/export",
+    status_code=status.HTTP_200_OK,
+    name="Export Login Activities",
+    operation_id="export-login-activities",
+    dependencies=[Depends(current_user)],
+)
+async def export_login_activities(
+    service: Annotated[UserService, Depends()],
+    start_date: Annotated[datetime, Query(...)],
+    end_date: Annotated[datetime, Query(...)],
+    user_id: Annotated[str | None, Query()] = None,
+    client_id: Annotated[str | None, Query()] = None,
+    status: Annotated[str | None, Query()] = None,
+    activity: Annotated[str | None, Query()] = None,
+):
+    """
+    Get all login activities.
+    """
+    return await service.export_login_activities(
+        start_date=start_date,
+        end_date=end_date,
+        user_id=user_id,
+        client_id=client_id,
+        status=status,
+        activity=activity,
+    )
 
 
 @router.post(
