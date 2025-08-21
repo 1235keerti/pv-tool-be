@@ -174,9 +174,7 @@ async def get_role_by_id(
     """
 
     return BaseResponse(
-        data=await service.get_roles_by_ids(
-            role_ids=[role_id], client_id=user.get("client_id")
-        )
+        data=await service.get_role_by_id(role_id=role_id)
     )
 
 
@@ -328,9 +326,8 @@ async def change_role_status(
     """
 
     # Get existing role data for audit comparison
-    existing_role = await service.get_roles_by_ids([role_id], client_id=user.get("client_id"))
+    existing_role = await service.get_role_by_id(role_id=role_id)
     if existing_role:
-        existing_role = existing_role[0]
         old_data = {
             "is_active": existing_role.is_active
         }
