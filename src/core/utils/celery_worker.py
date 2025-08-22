@@ -15,6 +15,7 @@ from apps.document_intake.models.document_intake import (
     DocumentIntakeSource,
     DocumentIntakeStatus,
 )
+from apps.media.constants import MediaType
 from apps.media.models.media import Media
 from config import settings
 from core.common_helpers import (
@@ -178,12 +179,14 @@ def process_email_content(
         if attachment_data:
             print(f"Processing attachment: {attachment_data['file_name']}")
 
+            filename = str(ULID())
+
             # Create media entry with file content
             media_entry = loop.run_until_complete(
                 create_media_entry(
-                    file_name=attachment_data["file_name"],
-                    file_path=attachment_data["file_path"],
-                    file_type="DOCUMENT",
+                    file_name=f"{filename}.pdf",
+                    file_path=filename,
+                    file_type=MediaType.DOCUMENT,
                 )
             )
             print(f"Created media entry with ID: {media_entry.id}")
