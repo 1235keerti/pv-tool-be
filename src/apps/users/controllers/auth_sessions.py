@@ -200,7 +200,7 @@ async def login_by_provider(
                         "sso_auth_callback", provider=provider.value
                     )
                 else:
-                    redirect_uri = f"{settings.SOCIAL_AUTH_REDIRECT_URL}/{settings.SOCIAL_AUTH_ENDPOINT}/sso/{provider}"
+                    redirect_uri = f"{settings.SOCIAL_AUTH_REDIRECT_URL}"
                 redirect_uri = f"{redirect_uri}?client_slug={client_id}"
                 return (
                     await SSOOAuthClient(provider.value)
