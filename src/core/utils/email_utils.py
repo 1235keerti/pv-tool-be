@@ -5,7 +5,7 @@ import httpx
 
 from config import settings
 from constants.config import ALLOWED_ATTACHMENT_EXTENSIONS, OUTLOOK_PAGE_SIZE
-from constants import ISO_DATETIME_FORMAT
+from constants.date_formats import ISO_DATETIME_FORMAT
 from core.utils import logger
 from core.utils.microsoft_oauth_util import generate_access_token
 

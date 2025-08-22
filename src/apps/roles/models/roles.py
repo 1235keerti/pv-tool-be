@@ -36,6 +36,7 @@ class Roles(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
         secondary="role_module_permission_link",
         primaryjoin="Roles.id == RoleModulePermissionLink.role_id",
         secondaryjoin="RoleModulePermissionLink.module_id == Modules.id",
+        overlaps="role_module_permission_links",
     )
 
     user_role_links: Mapped[list["UserRoleLink"]] = relationship(
@@ -70,12 +71,16 @@ class RoleModulePermissionLink(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMi
 
     # Relationships
     role: Mapped["Roles"] = relationship(
-        "Roles", back_populates="role_module_permission_links", foreign_keys=[role_id]
+        "Roles",
+        back_populates="role_module_permission_links",
+        foreign_keys=[role_id],
+        overlaps="modules",
     )
     module: Mapped["Modules"] = relationship(
         "Modules",
         back_populates="role_module_permission_links",
         foreign_keys=[module_id],
+        overlaps="modules",
     )
     permission: Mapped["Permissions"] = relationship(
         "Permissions",
