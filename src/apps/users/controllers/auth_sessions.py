@@ -1,6 +1,5 @@
 """Controller for user."""
 
-import logging
 from datetime import datetime
 from typing import Annotated
 
@@ -19,12 +18,11 @@ from config import AppEnvironment, settings
 from constants.config import MICROSOFT_GENERATE_CODE_SCOPE
 from core.auth import refresh
 from core.types import Providers
+from core.utils import logger
 from core.utils.schema import BaseResponse, SuccessResponse
 from core.utils.sso_client import SSOOAuthClient
 
 router = APIRouter(prefix="/auth", tags=["Auth & Sessions"])
-
-logger = logging.getLogger(__name__)
 
 
 @router.get(
