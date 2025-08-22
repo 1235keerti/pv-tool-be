@@ -9,6 +9,7 @@ public_key.pem
 private_key.pem
 private_key_cloudfront.pem
 .cursor
+.cursorignore
 
 .vscode
 .history

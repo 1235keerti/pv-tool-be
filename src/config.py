@@ -40,6 +40,11 @@ class Settings(BaseSettings):
         False, alias="DECRYPT_REQUEST_TIME_CHECK"
     )
 
+    ALLOW_ORIGINS: Optional[list[str]] = Field(None, alias="ALLOW_ORIGINS")
+    ALLOW_CREDENTIALS: Optional[bool] = Field(False, alias="ALLOW_CREDENTIALS")
+    ALLOW_METHODS: Optional[list[str]] = Field(None, alias="ALLOW_METHODS")
+    ALLOW_HEADERS: Optional[list[str]] = Field(None, alias="ALLOW_HEADERS")
+
     # JWT Token variables
     JWT_SECRET_KEY: Optional[str] = Field(None, alias="JWT_SECRET_KEY")
     JWT_ALGORITHM: Optional[str] = Field(None, alias="JWT_ALGORITHM")
