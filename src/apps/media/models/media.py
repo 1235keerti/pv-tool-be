@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING, List
+
 from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -7,6 +8,7 @@ from core.utils.mixins import TimeStampMixin, ULIDPrimaryKeyMixin, UserMixin
 
 if TYPE_CHECKING:
     from apps.clients.models.clients import Clients
+    from apps.document_intake.models.document_intake import DocumentIntakeHistory
 
 
 class Media(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
@@ -26,4 +28,8 @@ class Media(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
 
     clients: Mapped[List["Clients"]] = relationship(
         "Clients", back_populates="media", cascade="all, delete-orphan"
+    )
+
+    document_intakes: Mapped[List["DocumentIntakeHistory"]] = relationship(
+        "DocumentIntakeHistory", back_populates="media"
     )

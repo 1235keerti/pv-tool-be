@@ -1,6 +1,7 @@
 import asyncio
 import traceback
 from datetime import UTC, datetime, timedelta
+from typing import Optional
 
 import sentry_sdk
 from celery import Celery
@@ -14,6 +15,7 @@ from apps.document_intake.models.document_intake import (
     DocumentIntakeSource,
     DocumentIntakeStatus,
 )
+from apps.media.models.media import Media
 from config import settings
 from core.common_helpers import (
     capture_exception,
@@ -38,8 +40,25 @@ celery_app.conf.update(
 )
 
 celery_app.conf.task_routes = {
-    "core.utils.celery_worker.pooling_mail_box": "main-queue"
+    "core.utils.celery_worker.pooling_mail_box": "main-queue",
+    "core.utils.celery_worker.process_email_content": "main-queue",
 }
+
+
+def get_or_create_event_loop():
+    """Get or create an event loop.
+
+    Returns:
+        asyncio.AbstractEventLoop: A running event loop
+    """
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_closed():
+            raise RuntimeError
+    except (RuntimeError, AttributeError):
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    return loop
 
 
 if settings.ACTIVATE_WORKER_SENTRY is True:
@@ -81,294 +100,129 @@ if settings.ACTIVATE_WORKER_SENTRY is True:
     init_sentry()
 
 
-# @celery_app.task(ignore_result=True)
-# def process_attachments(
-#     attachments: list[bytes],
-#     date: datetime,
-#     mail_box_config_id: UUID,
-#     tenant_id: UUID,
-#     tenant_secrate_key,
-#     filename: str,
-#     email_id: str,
-#     mail_box_email: str,
-#     additional_filter: str | None = None,
-#     polling_session_id: str | None = None,
-# ) -> None:
-#     """This Celery worker processes attachments and makes an API request."""
-#     try:
-#         # **MOST IMPORTANT LOG** - Main email attachment processing workflow started
-#         asyncio.get_event_loop().run_until_complete(
-#             activity_log_event(
-#                 tenant_id=tenant_id,
-#                 module=ActivityLogModule.BANK_RECONCILIATION,
-#                 sub_module=ActivityLogSubModule.BANK_STATEMENT_EXTRACTION,
-#                 operation=ActivityLogOperation.EMAIL_PROCESSING,
-#                 status=ActivityLogStatus.STARTED,
-#                 summary="BANK_STATEMENT_EXTRACTION: Bank statement processing lifecycle started",
-#                 record_id=polling_session_id,  # Use session ID for full traceability
-#                 meta_data={
-#                     "workflow_details": {
-#                         "tenant_id": str(tenant_id),
-#                         "user_config_id": str(user_config_id),
-#                         "filename": filename,
-#                         "email_id": email_id,
-#                         "mail_box_email": mail_box_email,
-#                         "workflow_stage": "email_attachment_processing",
-#                         "operation_type": "main_workflow_start",
-#                     },
-#                     "user_impact": "Starting complete bank statement processing from email attachment to final recording",
-#                     "started_at": datetime.now(UTC).isoformat(),
-#                 },
-#             )
-#         )
+async def create_media_entry(
+    file_name: str, file_path: str, file_type: str = "DOCUMENT"
+) -> Media:
+    """Create a new media entry.
 
-#         if not attachments or not attachments[0]:
-#             print(f"{filename}: No valid attachment found. Skipping processing.")
-#             return
-#         print(f"{filename}: Fetching last execution date")
+    Args:
+        file_name: Name of the file
+        file_path: Path where file will be stored
+        file_content: Binary content of the file
+        file_type: Type of media (default: DOCUMENT)
 
-#         print(f"{filename}: Fetching llm prompt")
-#         owners_prompt = asyncio.get_event_loop().run_until_complete(get_owners_prompt())
+    Returns:
+        Media: Created media entry
+    """
+    async with async_session() as session:
+        async with session.begin():
+            # TODO: Store file_content in your storage system (S3, etc.)
+            # For now, we're just storing metadata
+            media = Media(file_name=file_name, file_path=file_path, file_type=file_type)
+            session.add(media)
+            await session.flush()
+            return media
 
-#         print(f"{filename}: Fetching Tenant config")
-#         tenant_config_str = asyncio.get_event_loop().run_until_complete(
-#             redis.get(f"tenant_config_{tenant_id}")
-#         )
-#         tenant_config = json.loads(str(tenant_config_str))
-#         print(f"{filename}: Fetching bank_recon_config")
-#         bank_config = tenant_config.get("bank_reconciliation_config", {})
-#         print(f"{filename}: {bank_config}")
-#         post_processing_mode = bank_config.get("post_processing_mode")
-#         ocr_service_mode = bank_config.get("ocr_service_mode")
-#         llm_service_mode = bank_config.get("llm_service_mode")
-#         if settings.CREDIT_CONSUMPTION_ENABLE:
-#             (
-#                 total_cost,
-#                 total_ai_cost,
-#                 total_ocr_cost,
-#                 total_manual_cost,
-#                 total_misc_cost,
-#                 page_count,
-#             ) = asyncio.get_event_loop().run_until_complete(
-#                 calculate_bank_recon_credit(
-#                     tenant_id=tenant_id,
-#                     secret_key=tenant_secrate_key,
-#                     bank_config=bank_config,
-#                     attachments=attachments[0],
-#                 )
-#             )
-#         if not additional_filter:
-#             asyncio.get_event_loop().run_until_complete(
-#                 set_last_execution(
-#                     last_execution_date=date, user_config_id=user_config_id
-#                 )
-#             )
-#         asyncio.get_event_loop().run_until_complete(
-#             validate_account_number(
-#                 attachments=attachments[0],
-#                 tenant_id=tenant_id,
-#                 user_config_id=str(user_config_id),
-#                 post_processing_mode=post_processing_mode,
-#                 llm_service_mode=llm_service_mode,
-#                 polling_session_id=polling_session_id,
-#             )
-#         )
 
-#         if ocr_service_mode == "PLATFORM":
-#             print(f"{filename}: ocr_service_mode = PLATFORM")
-#             key, endpoint = asyncio.get_event_loop().run_until_complete(
-#                 fetch_azure_owner_configurations()
-#             )
-#         else:
-#             print(f"{filename}: ocr_service_mode = CUSTOM")
-#             key, endpoint = asyncio.get_event_loop().run_until_complete(
-#                 fetch_azure_configurations(tenant_id)
-#             )
+async def create_document_intake_entry(
+    email_body: str, media_id: Optional[str] = None
+) -> str:
+    """Create a new document intake entry.
 
-#         # Log PDF processing start
-#         asyncio.get_event_loop().run_until_complete(
-#             activity_log_event(
-#                 tenant_id=tenant_id,
-#                 module=ActivityLogModule.BANK_RECONCILIATION,
-#                 sub_module=ActivityLogSubModule.DOCUMENT_PROCESSING,
-#                 operation=ActivityLogOperation.PDF_PROCESSING,
-#                 status=ActivityLogStatus.STARTED,
-#                 summary="PDF processing started",
-#                 record_id=polling_session_id,  # Use session ID for full traceability
-#                 meta_data={
-#                     "request_details": {
-#                         "filename": filename,
-#                         "post_processing_mode": post_processing_mode,
-#                         "ocr_service_mode": ocr_service_mode,
-#                         "llm_service_mode": llm_service_mode
-#                         if post_processing_mode == "AI"
-#                         else None,
-#                         "operation_type": "pdf_processing",
-#                     },
-#                     "user_impact": "Processing PDF to extract bank statement data",
-#                     "started_at": datetime.now(UTC).isoformat(),
-#                 },
-#             )
-#         )
+    Args:
+        email_body: Content of the email
+        media_id: Optional ID of associated media entry
 
-#         if post_processing_mode == "MANUAL":
-#             print(f"{filename}: post_processing_mode = MANUAL")
-#             data = analyze_layout(
-#                 attachment=attachments, key=key, endpoint=endpoint, filename=filename
-#             )
-#             print(f"{filename}: Data received from Layout")
-#         else:
-#             print(f"{filename}: post_processing_mode = AI")
+    Returns:
+        str: Created request ID
+    """
+    async with async_session() as session:
+        async with session.begin():
+            request_id = str(ULID())
+            doc_intake = DocumentIntakeHistory(
+                status=DocumentIntakeStatus.PENDING,
+                source=DocumentIntakeSource.SYSTEM_UPLOAD,
+                email_body=email_body,
+                media_id=media_id,
+                doc_type_id="01K1AGGAEZAC16072DAMTBSXF2",
+                request_id=request_id,
+            )
+            session.add(doc_intake)
+            await session.flush()
+            return request_id
 
-#             if llm_service_mode == "PLATFORM":
-#                 print(f"{filename}: llm_service_mode = PLATFORM")
-#                 llm_creds = asyncio.get_event_loop().run_until_complete(
-#                     fetch_llm_creds_owner()
-#                 )
-#             else:
-#                 print(f"{filename}: llm_service_mode = CUSTOM")
-#                 llm_creds = asyncio.get_event_loop().run_until_complete(
-#                     fetch_llm_creds_user(tenant_id)
-#                 )
-#             data = analyze_document_llm(
-#                 file_content=attachments[0],
-#                 endpoint=endpoint,
-#                 key=key,
-#                 llm_creds=llm_creds,
-#                 filename=filename,
-#                 owners_prompt=owners_prompt,
-#             )
-#         if data:
-#             print(f"{filename}: Data received from LLM")
-#             print("Getting Transaction From ERP")
 
-#             # Log PDF processing completion
-#             asyncio.get_event_loop().run_until_complete(
-#                 activity_log_event(
-#                     tenant_id=tenant_id,
-#                     module=ActivityLogModule.BANK_RECONCILIATION,
-#                     sub_module=ActivityLogSubModule.DOCUMENT_PROCESSING,
-#                     operation=ActivityLogOperation.PDF_PROCESSING,
-#                     status=ActivityLogStatus.COMPLETED,
-#                     summary="PDF processing completed successfully",
-#                     record_id=polling_session_id,  # Use session ID for full traceability
-#                     meta_data={
-#                         "result_details": {
-#                             "filename": filename,
-#                             "processing_mode": post_processing_mode,
-#                             "transactions_extracted": len(data.get("Transactions", [])),
-#                             "data_extracted": bool(data),
-#                         },
-#                         "user_impact": f"Successfully extracted {len(data.get('Transactions', []))} transactions from PDF",
-#                         "completed_at": datetime.now(UTC).isoformat(),
-#                     },
-#                 )
-#             )
+@celery_app.task(name="core.utils.celery_worker.process_email_content")
+def process_email_content(
+    email_body: str, attachment_data: Optional[dict] = None
+) -> dict:
+    """Process email content and create necessary entries.
 
-#             asyncio.get_event_loop().run_until_complete(
-#                 record_bank_statement(
-#                     data=data,
-#                     tenant_id=tenant_id,
-#                     file_name=filename[0],
-#                     email_id=email_id,
-#                     user_config_id=str(user_config_id),
-#                     polling_session_id=polling_session_id,
-#                 )
-#             )
+    Args:
+        email_body: The email body content
+        attachment_data: Optional dictionary containing attachment info:
+            - file_name: Name of the attachment
+            - file_path: Path where attachment is stored
+            - file_size: Size of the attachment in bytes
 
-#             if settings.CREDIT_CONSUMPTION_ENABLE:
-#                 asyncio.get_event_loop().run_until_complete(
-#                     bank_recon_credit_consumption(
-#                         total_cost=total_cost,
-#                         total_ai_cost=total_ai_cost,
-#                         total_ocr_cost=total_ocr_cost,
-#                         total_manual_cost=total_manual_cost,
-#                         total_misc_cost=total_misc_cost,
-#                         page_count=page_count,
-#                         data=data,
-#                         tenant_id=tenant_id,
-#                         secret_key=tenant_secrate_key,
-#                         mail_box_email=mail_box_email,
-#                     )
-#                 )
+    Returns:
+        dict: Processing result containing:
+            - request_id: The document intake request ID
+            - media_id: The media entry ID (if attachment was processed)
+            - status: Processing status
+    """
+    try:
+        loop = get_or_create_event_loop()
 
-#             # **MOST IMPORTANT LOG** - Main bank statement processing workflow completed
-#             asyncio.get_event_loop().run_until_complete(
-#                 activity_log_event(
-#                     tenant_id=tenant_id,
-#                     module=ActivityLogModule.BANK_RECONCILIATION,
-#                     sub_module=ActivityLogSubModule.BANK_STATEMENT_EXTRACTION,
-#                     operation=ActivityLogOperation.BANK_STATEMENT_RECORDING,
-#                     status=ActivityLogStatus.COMPLETED,
-#                     summary="BANK_STATEMENT_EXTRACTION: Bank statement processing lifecycle completed successfully",
-#                     record_id=polling_session_id,  # Use session ID for full traceability
-#                     meta_data={
-#                         "workflow_details": {
-#                             "tenant_id": str(tenant_id),
-#                             "user_config_id": str(user_config_id),
-#                             "filename": filename,
-#                             "email_id": email_id,
-#                             "mail_box_email": mail_box_email,
-#                             "workflow_stage": "completed",
-#                             "operation_type": "main_workflow_completion",
-#                         },
-#                         "workflow_results": {
-#                             "processing_mode": post_processing_mode,
-#                             "ocr_service_mode": ocr_service_mode,
-#                             "llm_service_mode": llm_service_mode
-#                             if post_processing_mode == "AI"
-#                             else None,
-#                             "transactions_processed": len(data.get("Transactions", [])),
-#                             "credit_consumption_enabled": settings.CREDIT_CONSUMPTION_ENABLE,
-#                             "data_extracted_successfully": bool(data),
-#                         },
-#                         "user_impact": f" Successfully completed full bank statement processing workflow with {len(data.get('Transactions', []))} transactions",
-#                         "workflow_summary": [
-#                             "Email attachment processed",
-#                             "Account number validated",
-#                             "PDF processed via Azure OCR",
-#                             f"{post_processing_mode} post-processing completed",
-#                             "Bank statement recorded",
-#                             "Transaction matching completed",
-#                         ],
-#                         "completed_at": datetime.now(UTC).isoformat(),
-#                     },
-#                 )
-#             )
+        # If we have attachment data, create media entry first
+        if attachment_data:
+            print(f"Processing attachment: {attachment_data['file_name']}")
 
-#     except Exception as e:
-#         # **MOST IMPORTANT LOG** - Main bank statement processing workflow failed
-#         asyncio.get_event_loop().run_until_complete(
-#             activity_log_event(
-#                 tenant_id=tenant_id,
-#                 module=ActivityLogModule.BANK_RECONCILIATION,
-#                 sub_module=ActivityLogSubModule.BANK_STATEMENT_EXTRACTION,
-#                 operation=ActivityLogOperation.EMAIL_PROCESSING,
-#                 status=ActivityLogStatus.FAILED,
-#                 summary="BANK_STATEMENT_EXTRACTION: Bank statement processing lifecycle failed",
-#                 record_id=polling_session_id,  # Use session ID for full traceability
-#                 meta_data={
-#                     "workflow_details": {
-#                         "tenant_id": str(tenant_id),
-#                         "user_config_id": str(user_config_id),
-#                         "filename": filename,
-#                         "email_id": email_id,
-#                         "mail_box_email": mail_box_email,
-#                         "workflow_stage": "failed",
-#                         "operation_type": "main_workflow_failure",
-#                     },
-#                     "error_details": {
-#                         "error_type": type(e).__name__,
-#                         "error_message": str(e),
-#                         "traceback": traceback.format_exc(),
-#                     },
-#                     "user_impact": "Bank statement processing failed",
-#                     "failed_at": datetime.now(UTC).isoformat(),
-#                 },
-#             )
-#         )
-#         capture_exception(e)
-#         print(f"{filename},\n {traceback.format_exc()}")
+            # Create media entry with file content
+            media_entry = loop.run_until_complete(
+                create_media_entry(
+                    file_name=attachment_data["file_name"],
+                    file_path=attachment_data["file_path"],
+                    file_type="DOCUMENT",
+                )
+            )
+            print(f"Created media entry with ID: {media_entry.id}")
+
+            # Create document intake entry with media reference
+            request_id = loop.run_until_complete(
+                create_document_intake_entry(
+                    email_body=email_body, media_id=media_entry.id
+                )
+            )
+
+            return {
+                "request_id": request_id,
+                "media_id": media_entry.id,
+                "status": "success",
+                "timestamp": datetime.now(UTC).isoformat(),
+            }
+
+        else:
+            # Create document intake entry without media reference
+            print("Processing email without attachment")
+            request_id = loop.run_until_complete(
+                create_document_intake_entry(email_body=email_body, media_id=None)
+            )
+
+            return {
+                "request_id": request_id,
+                "media_id": None,
+                "status": "success",
+                "timestamp": datetime.now(UTC).isoformat(),
+            }
+
+    except Exception as e:
+        print(f"Error processing email content: {str(e)}")
+        return {
+            "status": "error",
+            "error": str(e),
+            "timestamp": datetime.now(UTC).isoformat(),
+        }
 
 
 @celery_app.task(bind=True, ignore_result=True)
@@ -386,44 +240,6 @@ def pooling_mail_box(
         print(f"CurrentDatetime: {datetime.now()}")
         print(f"Frequency: {frequency}")
         print(f"mail_box_config_id: {mail_box_config_id}")
-
-        async def create_document_intake_entry(
-            email_body: str,
-            file_name: str = "no_attachment",
-            file_path: str = "no_attachment",
-            file_size: int | None = None,
-        ):
-            """Helper function to create document intake history entry"""
-            async with async_session() as session:
-                async with session.begin():
-                    request_id = str(ULID())
-                    doc_intake = DocumentIntakeHistory(
-                        status=DocumentIntakeStatus.PENDING,
-                        source=DocumentIntakeSource.SYSTEM_UPLOAD,
-                        email_body=email_body,
-                        file_name=file_name,
-                        file_path=file_path,
-                        file_size=file_size,
-                        doc_type_id="01K1AGGAEZAC16072DAMTBSXF2",
-                        request_id=request_id,
-                    )
-                    session.add(doc_intake)
-                    print(
-                        f"Created document intake entry - Request ID: {request_id}, File: {file_name}"
-                    )
-                    return request_id
-
-        # Helper to get or create a running event loop
-        def get_or_create_event_loop():
-            """Get or create an event loop"""
-            try:
-                loop = asyncio.get_event_loop()
-                if loop.is_closed():
-                    raise RuntimeError
-            except (RuntimeError, AttributeError):
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
-            return loop
 
         loop = get_or_create_event_loop()
         mail_box_config = loop.run_until_complete(
@@ -480,16 +296,16 @@ def pooling_mail_box(
                 print(f"Subject: {email['subject']}")
                 print(f"Received Date: {email['date']}")
 
-                # Handle attachments and create entries
+                # Handle attachments by creating separate tasks
                 if email["attachment"]:
                     num_attachments = len(email["attachment"])
                     print(
-                        f"\nCreating {num_attachments} document intake entries for email attachments..."
+                        f"\nCreating {num_attachments} processing tasks for email attachments..."
                     )
 
                     for idx, fname in enumerate(email["filename"]):
                         print(
-                            f"\nProcessing attachment {idx + 1} of {num_attachments}: {fname}"
+                            f"\nScheduling task for attachment {idx + 1} of {num_attachments}: {fname}"
                         )
 
                         # Get attachment size from the metadata
@@ -497,29 +313,26 @@ def pooling_mail_box(
                         if file_size:
                             print(f"Attachment size: {file_size} bytes")
 
-                        # Create entry for each attachment
-                        loop = get_or_create_event_loop()
-                        request_id = loop.run_until_complete(
-                            create_document_intake_entry(
-                                email_body=email.get("body", ""),
-                                file_name=fname,
-                                file_path=fname,
-                                file_size=file_size,
-                            )
+                        # Create a new task for processing this attachment
+                        attachment_data = {
+                            "file_name": fname,
+                            "file_path": fname,
+                            "file_size": file_size,
+                        }
+
+                        task_result = process_email_content.delay(
+                            email_body=email.get("body", ""),
+                            attachment_data=attachment_data,
                         )
-                        print(
-                            f"Created entry {idx + 1} of {num_attachments} with request ID: {request_id}"
-                        )
+                        print(f"Created processing task with ID: {task_result.id}")
+
                 else:
-                    print(
-                        "\nNo attachments found. Creating single document intake entry..."
+                    print("\nNo attachments found. Creating single processing task...")
+                    # Create a task for processing email without attachment
+                    task_result = process_email_content.delay(
+                        email_body=email.get("body", "")
                     )
-                    # Create single entry without attachment
-                    loop = get_or_create_event_loop()
-                    request_id = loop.run_until_complete(
-                        create_document_intake_entry(email_body=email.get("body", ""))
-                    )
-                    print(f"Created single entry with request ID: {request_id}")
+                    print(f"Created processing task with ID: {task_result.id}")
 
                 # Print preview of email body
                 body_preview = email.get("body", "")[:200]  # First 200 characters
@@ -584,61 +397,6 @@ def pooling_mail_box(
                     args=[mail_box_config_id, frequency, additional_filter],
                 )
 
-            # for item in list_of_items:
-            #     email_extracted = asyncio.get_event_loop().run_until_complete(
-            #         is_email_extracted(email_id=item.get("id"))
-            #     )
-            #     if not email_extracted:
-            #         attachment = item.get("attachment")
-            #         date = item.get("date")
-            #         filename = item.get("filename")
-            #         print("filename :", filename)
-            #         print(f"{filename}")
-            #         if filename[0].lower().endswith(".pdf"):
-            #             print("PVT Extraction")
-            #             attachments_found += 1
-            #             process_attachments.delay(
-            #                 attachment,
-            #                 date,
-            #                 mail_box_config_id,
-            #                 mail_box_config.tenant_id,
-            #                 secret_key,
-            #                 filename,
-            #                 item.get("id"),
-            #                 email,
-            #                 additional_filter,
-            #                 polling_session_id,  # Pass session ID for full traceability
-            #             )
-
-            # Log only if attachments were found and processed
-            # if attachments_found > 0:
-            #     asyncio.get_event_loop().run_until_complete(
-            #         activity_log_event(
-            #             tenant_id=user_config.tenant_id,
-            #             module=ActivityLogModule.BANK_RECONCILIATION,
-            #             sub_module=ActivityLogSubModule.EMAIL_PROCESSING,
-            #             operation=ActivityLogOperation.EMAIL_PROCESSING,
-            #             status=ActivityLogStatus.COMPLETED,
-            #             summary=f"Found and processed {attachments_found} email attachments",
-            #             record_id=polling_session_id,  # Use unique session ID for traceability
-            #             meta_data={
-            #                 "result_details": {
-            #                     "polling_session_id": polling_session_id,
-            #                     "total_emails_checked": len(list_of_items),
-            #                     "attachments_found": attachments_found,
-            #                     "processed_attachments": processed_attachments,
-            #                     "provider": provider,
-            #                     "mailbox_email": email,
-            #                     "mail_box_config_id": str(mail_box_config_id),
-            #                     "last_execution_date": last_execution_date.isoformat()
-            #                     if last_execution_date
-            #                     else None,
-            #                 },
-            #                 "user_impact": f"Successfully initiated processing of {attachments_found} email attachments",
-            #                 "completed_at": datetime.now(UTC).isoformat(),
-            #             },
-            #         )
-            #     )
     except Exception as e:
         capture_exception(e)
         print(str(traceback.format_exc()))

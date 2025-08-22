@@ -28,126 +28,6 @@ logger = logging.getLogger(__name__)
 
 
 @router.get(
-    "/openid/{provider}/clients/{client_id}/authorize",
-    status_code=status.HTTP_200_OK,
-    response_description="",
-    name="login",
-    description="endpoint for login using provider",
-    operation_id="sso-login",
-)
-async def login_by_provider(
-    request: Request,
-    provider: Annotated[Providers, Path()],
-    client_id: Annotated[str, Path()],
-) -> RedirectResponse:
-    """
-    Open api provider login function
-    """
-    try:
-        match provider:
-            case Providers.MICROSOFT:
-                if settings.ENV == AppEnvironment.LOCAL:
-                    redirect_uri = request.url_for(
-                        "sso_auth_callback", provider=provider.value
-                    )
-                else:
-                    redirect_uri = f"{settings.SOCIAL_AUTH_REDIRECT_URL}/{settings.SOCIAL_AUTH_ENDPOINT}/sso/{provider}"
-                redirect_uri = f"{redirect_uri}?client_slug={client_id}"
-                return (
-                    await SSOOAuthClient(provider.value)
-                    .oauth.create_client(provider.value)
-                    .authorize_redirect(request, redirect_uri)
-                )
-            case _:
-                return RedirectResponse(url=settings.UI_LOGIN_SCREEN)
-    except Exception as e:
-        logger.error(f"SSO login error for provider {provider}: {str(e)}")
-        return RedirectResponse(url=settings.UI_LOGIN_SCREEN)
-
-
-@router.get(
-    "/{provider}/callback",
-    status_code=status.HTTP_200_OK,
-    name="sso_auth_callback",
-    description="callback endpoint for auth using provider",
-    operation_id="sso-auth-callback",
-)
-async def auth(
-    request: Request,
-    client_slug: Annotated[str, Query()],
-    service: Annotated[MicrosoftSSOService, Depends()],
-    provider: Annotated[Providers, Path()],
-) -> RedirectResponse:
-    """
-    get details by provider
-    """
-    try:
-        match provider:
-            case Providers.MICROSOFT:
-                try:
-                    user_data = {}
-                    # Get access token
-                    token = (
-                        await SSOOAuthClient(provider.value)
-                        .oauth.create_client(provider.value)
-                        .authorize_access_token(request)
-                    )
-                    if not token:
-                        logger.error("Failed to get access token from Microsoft")
-                        return RedirectResponse(url=settings.UI_LOGIN_SCREEN)
-
-                    # Get ID token claims
-                    user_data.update(
-                        await SSOOAuthClient(provider.value)
-                        .oauth.create_client(provider.value)
-                        .parse_id_token(token, nonce=request.session.get("nonce"))
-                    )
-
-                    # Get user info
-                    user_data.update(
-                        await SSOOAuthClient(provider.value)
-                        .oauth.create_client(provider.value)
-                        .userinfo(token=token)
-                    )
-
-                    logger.info(
-                        f"Successfully got user data from Microsoft: {user_data.get('email')}"
-                    )
-                    return await service.sso_user(
-                        client_slug=client_slug, request=request, **user_data
-                    )
-
-                except OAuthError as oauth_error:
-                    logger.error(
-                        f"OAuth error during Microsoft callback: {str(oauth_error)}"
-                    )
-                    return RedirectResponse(
-                        url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Error in Microsoft callback"
-                    )
-                except Exception as e:
-                    logger.error(
-                        f"Unexpected error during Microsoft callback: {str(e)}"
-                    )
-                    return RedirectResponse(
-                        url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Error in Microsoft callback"
-                    )
-                finally:
-                    # Clean up session
-                    request.session.clear()
-
-            case _:
-                logger.warning(f"Unsupported provider in callback: {provider}")
-                return RedirectResponse(
-                    url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Unsupported provider in callback"
-                )
-    except Exception as e:
-        logger.error(f"Global error in auth callback: {str(e)}")
-        return RedirectResponse(
-            url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Global error in auth callback"
-        )
-
-
-@router.get(
     "/codes",
     status_code=status.HTTP_200_OK,
     response_description="",
@@ -294,3 +174,123 @@ async def export_login_activities(
         status=status,
         activity=activity,
     )
+
+
+@router.get(
+    "/openid/{provider}/clients/{client_id}/authorize",
+    status_code=status.HTTP_200_OK,
+    response_description="",
+    name="login",
+    description="endpoint for login using provider",
+    operation_id="sso-login",
+)
+async def login_by_provider(
+    request: Request,
+    provider: Annotated[Providers, Path()],
+    client_id: Annotated[str, Path()],
+) -> RedirectResponse:
+    """
+    Open api provider login function
+    """
+    try:
+        match provider:
+            case Providers.MICROSOFT:
+                if settings.ENV == AppEnvironment.LOCAL:
+                    redirect_uri = request.url_for(
+                        "sso_auth_callback", provider=provider.value
+                    )
+                else:
+                    redirect_uri = f"{settings.SOCIAL_AUTH_REDIRECT_URL}/{settings.SOCIAL_AUTH_ENDPOINT}/sso/{provider}"
+                redirect_uri = f"{redirect_uri}?client_slug={client_id}"
+                return (
+                    await SSOOAuthClient(provider.value)
+                    .oauth.create_client(provider.value)
+                    .authorize_redirect(request, redirect_uri)
+                )
+            case _:
+                return RedirectResponse(url=settings.UI_LOGIN_SCREEN)
+    except Exception as e:
+        logger.error(f"SSO login error for provider {provider}: {str(e)}")
+        return RedirectResponse(url=settings.UI_LOGIN_SCREEN)
+
+
+@router.get(
+    "/{provider}/callback",
+    status_code=status.HTTP_200_OK,
+    name="sso_auth_callback",
+    description="callback endpoint for auth using provider",
+    operation_id="sso-auth-callback",
+)
+async def auth(
+    request: Request,
+    client_slug: Annotated[str, Query()],
+    service: Annotated[MicrosoftSSOService, Depends()],
+    provider: Annotated[Providers, Path()],
+) -> RedirectResponse:
+    """
+    get details by provider
+    """
+    try:
+        match provider:
+            case Providers.MICROSOFT:
+                try:
+                    user_data = {}
+                    # Get access token
+                    token = (
+                        await SSOOAuthClient(provider.value)
+                        .oauth.create_client(provider.value)
+                        .authorize_access_token(request)
+                    )
+                    if not token:
+                        logger.error("Failed to get access token from Microsoft")
+                        return RedirectResponse(url=settings.UI_LOGIN_SCREEN)
+
+                    # Get ID token claims
+                    user_data.update(
+                        await SSOOAuthClient(provider.value)
+                        .oauth.create_client(provider.value)
+                        .parse_id_token(token, nonce=request.session.get("nonce"))
+                    )
+
+                    # Get user info
+                    user_data.update(
+                        await SSOOAuthClient(provider.value)
+                        .oauth.create_client(provider.value)
+                        .userinfo(token=token)
+                    )
+
+                    logger.info(
+                        f"Successfully got user data from Microsoft: {user_data.get('email')}"
+                    )
+                    return await service.sso_user(
+                        client_slug=client_slug, request=request, **user_data
+                    )
+
+                except OAuthError as oauth_error:
+                    logger.error(
+                        f"OAuth error during Microsoft callback: {str(oauth_error)}"
+                    )
+                    return RedirectResponse(
+                        url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Error in Microsoft callback"
+                    )
+                except Exception as e:
+                    logger.error(
+                        f"Unexpected error during Microsoft callback: {str(e)}"
+                    )
+                    return RedirectResponse(
+                        url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Error in Microsoft callback"
+                    )
+                finally:
+                    # Clean up session
+                    request.session.clear()
+
+            case _:
+                logger.warning(f"Unsupported provider in callback: {provider}")
+                return RedirectResponse(
+                    url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Unsupported provider in callback"
+                )
+    except Exception as e:
+        logger.error(f"Global error in auth callback: {str(e)}")
+        return RedirectResponse(
+            url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Global error in auth callback"
+        )
