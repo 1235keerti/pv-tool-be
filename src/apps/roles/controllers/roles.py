@@ -212,6 +212,7 @@ async def update_role(
     Raises:
       - RoleNotFoundError: If the role with the given key is not found.
       - RoleAlreadyExistsError: If a role with the same name already exists.
+      - RoleLockedError: If attempting to update a locked role (e.g., Super Admin).
 
     """
     # Get existing role data for audit comparison
@@ -329,6 +330,7 @@ async def change_role_status(
 
     Raises:
         - RoleNotFoundError: If no role with the provided ID is found.
+        - RoleLockedError: If attempting to change status of a locked role (e.g., Super Admin).
 
     """
 
