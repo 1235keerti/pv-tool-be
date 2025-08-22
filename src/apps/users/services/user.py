@@ -5,12 +5,6 @@ import json
 from datetime import datetime
 from io import BytesIO
 from typing import Annotated, Any, Optional
-from io import BytesIO
-from reportlab.lib.pagesizes import A4, landscape
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.units import inch
-from reportlab.lib import colors
 
 from fastapi import Depends, Request, status
 from fastapi_pagination import Page, Params
@@ -61,13 +55,14 @@ from apps.users.schemas.response import (
     UserStatusResponse,
 )
 from config import settings
-from constants.messages import INVALID_TOKEN, SUCCESS, UNAUTHORIZED
 from constants import DATE_ONLY
+from constants.messages import INVALID_TOKEN, SUCCESS, UNAUTHORIZED
 from core.auth import access
 from core.common_helpers import create_tokens
 from core.db import db_session, redis
 from core.exceptions import InvalidJWTTokenException, UnauthorizedError
 from core.types import LoginActivityStatus
+from core.utils import logger
 from core.utils.hashing import Hash
 from core.utils.login_logger import log_login_activity
 from core.utils.set_cookies import create_user_token_caching
@@ -102,11 +97,12 @@ class MicrosoftSSOService:
             UserNotFoundException: If user with Microsoft email doesn't exist
         """
         try:
+            logger.info(f"kwargs: {kwargs}")
             email = kwargs.get("email")
 
             if not email:
                 raise EmailNotFoundError
-
+            logger.info(f"Email: {email}")
             user = await self.session.scalar(
                 select(Users)
                 .options(selectinload(Users.roles))
@@ -119,8 +115,9 @@ class MicrosoftSSOService:
                     )
                 )
             )
-
+            logger.info(f"User: {user}")
             if not user:
+                logger.info(f"User not found")
                 await log_login_activity(
                     self.session,
                     LoginActivityCreate(
@@ -135,6 +132,7 @@ class MicrosoftSSOService:
                 raise UserNotFoundException
 
             if user.is_active is False:
+                logger.info(f"User is not active")
                 await log_login_activity(
                     self.session,
                     LoginActivityCreate(
@@ -146,18 +144,23 @@ class MicrosoftSSOService:
                         ip_address=request.client.host,
                     ),
                 )
+                logger.info(f"UnauthorizedError")
                 raise UnauthorizedError
-
+            logger.info(f"User is active")
             res = await create_tokens(user_id=user.id, client_slug=client_slug)
             access_token = res.get("access_token")
             refresh_token = res.get("refresh_token")
+            logger.info(f"Access token: {access_token}")
+            logger.info(f"Refresh token: {refresh_token}")
             await create_user_token_caching(
                 tokens={"access_token": access_token, "refresh_token": refresh_token},
                 user_id=user.id,
                 client_slug=client_slug,
             )
+            logger.info(f"Redirect link: {settings.LOGIN_REDIRECT_URL}")
 
             redirect_link = f"{settings.LOGIN_REDIRECT_URL}?accessToken={access_token}&refreshToken={refresh_token}"
+            logger.info(f"Redirect link: {redirect_link}")
             await log_login_activity(
                 self.session,
                 LoginActivityCreate(
@@ -169,8 +172,10 @@ class MicrosoftSSOService:
                     ip_address=request.client.host,
                 ),
             )
+            logger.info(f"Redirecting to: {redirect_link}")
             return RedirectResponse(url=redirect_link)
         except Exception as e:
+            logger.error(f"Error: {e}", exc_info=True)
             raise e
 
 
@@ -251,16 +256,26 @@ class UserService:
             )
 
         if role_slug:
-            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(Roles, UserRoleLink.role_id == Roles.id).where(Roles.slug.ilike(f"%{role_slug}%"))
+            query = (
+                query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
+                .join(Roles, UserRoleLink.role_id == Roles.id)
+                .where(Roles.slug.ilike(f"%{role_slug}%"))
+            )
 
         if client_slug:
-            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(Clients, UserRoleLink.client_id == Clients.id).where(Clients.slug.ilike(f"%{client_slug}%"))
+            query = (
+                query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
+                .join(Clients, UserRoleLink.client_id == Clients.id)
+                .where(Clients.slug.ilike(f"%{client_slug}%"))
+            )
 
         if is_active is not None:
             query = query.where(Users.is_active == is_active)
 
         if sortby in [UserSortBy.ROLE_DESC, UserSortBy.ROLE_ASC]:
-            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(Roles, UserRoleLink.role_id == Roles.id)
+            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(
+                Roles, UserRoleLink.role_id == Roles.id
+            )
 
         sort_options = {
             UserSortBy.NAME_DESC: Users.first_name.desc(),
@@ -555,7 +570,7 @@ class UserService:
             role_slug=role_slug,
             client_slug=client_slug,
             sortby=sortby,
-            is_active=is_active
+            is_active=is_active,
         )
         items = []
 
@@ -1042,7 +1057,7 @@ class UserService:
             client: Filter by client
             is_active: Filter by active status
             sortby: Sort by field and direction
-            
+
         Returns:
             PDF file as bytes
         """
@@ -1054,19 +1069,34 @@ class UserService:
             role_slug=role,
             client_slug=client,
             is_active=is_active,
-            sortby=sortby
+            sortby=sortby,
         )
-        
+
         for user in users:
             # Build assigns from role_links
             assigns = []
             if user.role_links:
                 for role_link in user.role_links:
                     if role_link.role and role_link.client:
-                        assigns.append(UserAssignmentsResponse(
-                            role=RoleResponse(id=role_link.role.id, name=role_link.role.name) if role_link.role else None,
-                            client=ClientResponse(id=role_link.client.id, name=role_link.client.name) if role_link.client else None
-                        ))
+                        assigns.append(
+                            UserAssignmentsResponse(
+                                role=(
+                                    RoleResponse(
+                                        id=role_link.role.id, name=role_link.role.name
+                                    )
+                                    if role_link.role
+                                    else None
+                                ),
+                                client=(
+                                    ClientResponse(
+                                        id=role_link.client.id,
+                                        name=role_link.client.name,
+                                    )
+                                    if role_link.client
+                                    else None
+                                ),
+                            )
+                        )
             user.assigns = assigns
 
         # Generate PDF
@@ -1080,77 +1110,111 @@ class UserService:
             rightMargin=20,
             leftMargin=20,
             topMargin=30,
-            bottomMargin=20
+            bottomMargin=20,
         )
         story = []
 
         styles = getSampleStyleSheet()
-        title_style = ParagraphStyle('TitleStyle', parent=styles['Heading1'], fontSize=18, alignment=1, spaceAfter=25)
-        header_style = ParagraphStyle('HeaderStyle', parent=styles['Heading2'], fontSize=14, textColor=colors.darkblue, spaceAfter=15)
-        normal_style = styles['Normal']
+        title_style = ParagraphStyle(
+            "TitleStyle",
+            parent=styles["Heading1"],
+            fontSize=18,
+            alignment=1,
+            spaceAfter=25,
+        )
+        header_style = ParagraphStyle(
+            "HeaderStyle",
+            parent=styles["Heading2"],
+            fontSize=14,
+            textColor=colors.darkblue,
+            spaceAfter=15,
+        )
+        normal_style = styles["Normal"]
 
         story.append(Paragraph("Users Report", title_style))
         story.append(Spacer(1, 15))
-        story.append(Paragraph(f"Total Users: {len(users)}", styles['Heading3']))
+        story.append(Paragraph(f"Total Users: {len(users)}", styles["Heading3"]))
         story.append(Spacer(1, 20))
 
         for i, user in enumerate(users, 1):
-            story.append(Paragraph(f"User {i}: {user.first_name} {user.last_name}", header_style))
-            
+            story.append(
+                Paragraph(f"User {i}: {user.first_name} {user.last_name}", header_style)
+            )
+
             # User basic info
             user_info = [
-                ["First Name", user.first_name or "N/A", "Last Name", user.last_name or "N/A"],
+                [
+                    "First Name",
+                    user.first_name or "N/A",
+                    "Last Name",
+                    user.last_name or "N/A",
+                ],
                 ["Email", user.email or "N/A", "Phone", user.phone or "N/A"],
-                ["Status", "Active" if user.is_active else "Inactive", "Created", user.created_at.strftime(DATE_ONLY) if user.created_at else "N/A"]
+                [
+                    "Status",
+                    "Active" if user.is_active else "Inactive",
+                    "Created",
+                    user.created_at.strftime(DATE_ONLY) if user.created_at else "N/A",
+                ],
             ]
-            
+
             col_widths = [2.0 * inch, 3.25 * inch, 2.0 * inch, 3.25 * inch]
-            user_table = Table(user_info, colWidths=col_widths, hAlign='LEFT')
-            user_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (0, -1), colors.darkgrey),
-                ('BACKGROUND', (2, 0), (2, -1), colors.darkgrey),
-                ('TEXTCOLOR', (0, 0), (0, -1), colors.black),
-                ('TEXTCOLOR', (2, 0), (2, -1), colors.black),
-                ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-                ('FONTNAME', (2, 0), (2, -1), 'Helvetica-Bold'),
-                ('ALIGN', (0, 0), (0, -1), 'RIGHT'),
-                ('ALIGN', (2, 0), (2, -1), 'RIGHT'),
-                ('ALIGN', (1, 0), (1, -1), 'LEFT'),
-                ('ALIGN', (3, 0), (3, -1), 'LEFT'),
-                ('FONTNAME', (1, 0), (1, -1), 'Helvetica'),
-                ('FONTNAME', (3, 0), (3, -1), 'Helvetica'),
-                ('FONTSIZE', (0, 0), (-1, -1), 9),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
-                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ]))
+            user_table = Table(user_info, colWidths=col_widths, hAlign="LEFT")
+            user_table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (0, -1), colors.darkgrey),
+                        ("BACKGROUND", (2, 0), (2, -1), colors.darkgrey),
+                        ("TEXTCOLOR", (0, 0), (0, -1), colors.black),
+                        ("TEXTCOLOR", (2, 0), (2, -1), colors.black),
+                        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+                        ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
+                        ("ALIGN", (0, 0), (0, -1), "RIGHT"),
+                        ("ALIGN", (2, 0), (2, -1), "RIGHT"),
+                        ("ALIGN", (1, 0), (1, -1), "LEFT"),
+                        ("ALIGN", (3, 0), (3, -1), "LEFT"),
+                        ("FONTNAME", (1, 0), (1, -1), "Helvetica"),
+                        ("FONTNAME", (3, 0), (3, -1), "Helvetica"),
+                        ("FONTSIZE", (0, 0), (-1, -1), 9),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ]
+                )
+            )
             story.append(user_table)
             story.append(Spacer(1, 15))
-            
+
             # User assignments
             if user.assigns:
-                story.append(Paragraph("Client & Role Assignments:", styles['Heading4']))
+                story.append(
+                    Paragraph("Client & Role Assignments:", styles["Heading4"])
+                )
                 story.append(Spacer(1, 10))
                 assigns_data = [["Client", "Role"]]
                 for assign in user.assigns:
                     client_name = assign.client.name if assign.client else "N/A"
                     role_name = assign.role.name if assign.role else "N/A"
                     assigns_data.append([client_name, role_name])
-                
+
                 assigns_table = Table(assigns_data, colWidths=[4.0 * inch, 4.0 * inch])
-                assigns_table.setStyle(TableStyle([
-                    ('BACKGROUND', (0, 0), (-1, 0), colors.darkblue),
-                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-                    ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                    ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-                    ('FONTSIZE', (0, 0), (-1, -1), 10),
-                    ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
-                    ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
-                ]))
+                assigns_table.setStyle(
+                    TableStyle(
+                        [
+                            ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
+                            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                            ("FONTSIZE", (0, 0), (-1, -1), 10),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                        ]
+                    )
+                )
                 story.append(assigns_table)
             else:
-                story.append(Paragraph("No client/role assignments", styles['Normal']))
-            
+                story.append(Paragraph("No client/role assignments", styles["Normal"]))
+
             story.append(Spacer(1, 20))
 
         doc.build(story)
