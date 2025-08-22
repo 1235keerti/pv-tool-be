@@ -41,6 +41,7 @@ class BaseRoleResponse(CamelCaseModel):
     role_metadata: dict[str, Any] | None = None
     users: list[UserBasicInfo] = []
     is_active: bool
+    is_locked: bool
 
 
 class RoleResponse(CamelCaseModel):
