@@ -235,12 +235,14 @@ async def auth(
             case Providers.MICROSOFT:
                 try:
                     user_data = {}
+                    logger.info(f"Request: {request.url}")
                     # Get access token
                     token = (
                         await SSOOAuthClient(provider.value)
                         .oauth.create_client(provider.value)
                         .authorize_access_token(request)
                     )
+                    logger.info(f"Token: {token}")
                     if not token:
                         logger.error("Failed to get access token from Microsoft")
                         return RedirectResponse(url=settings.UI_LOGIN_SCREEN)
@@ -258,6 +260,7 @@ async def auth(
                         .oauth.create_client(provider.value)
                         .userinfo(token=token)
                     )
+                    logger.info(f"User data: {user_data}")
 
                     logger.info(
                         f"Successfully got user data from Microsoft: {user_data.get('email')}"
