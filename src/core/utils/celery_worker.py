@@ -179,13 +179,13 @@ def process_email_content(
         if attachment_data:
             print(f"Processing attachment: {attachment_data['file_name']}")
 
-            filename = str(ULID())
+            file_name = f"{str(ULID())}.pdf"
 
             # Create media entry with file content
             media_entry = loop.run_until_complete(
                 create_media_entry(
-                    file_name=f"{filename}.pdf",
-                    file_path=filename,
+                    file_name=file_name,
+                    file_path=file_name,
                     file_type=MediaType.DOCUMENT,
                 )
             )
