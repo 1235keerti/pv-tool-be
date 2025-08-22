@@ -13,7 +13,7 @@ router = APIRouter(prefix="/extraction-agents", tags=["Extraction Agents"])
 
 
 @router.post(
-    "/",
+    "",
     status_code=status.HTTP_201_CREATED,
     name="Create a new extraction agent",
     description="Create a new extraction agent",

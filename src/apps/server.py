@@ -26,8 +26,8 @@ from apps.meddra.controllers import meddra_router
 from apps.modules.controllers import module_router
 from apps.permissions.controllers import permissions_router
 from apps.roles.controllers import roles_router
-from apps.users.controllers import user_router
 from apps.system_audit_trial.controllers import system_audit_trial_router
+from apps.users.controllers import auth_sessions_router, user_router
 from config import AppEnvironment, settings
 
 # from constants.config import rate_limiter_config
@@ -54,22 +54,24 @@ def init_routers(_app: FastAPI) -> None:
         # ]
     )
     base_router.include_router(master_router)
+    base_router.include_router(auth_sessions_router)
+    base_router.include_router(clients_router)
+    base_router.include_router(roles_router)
+    base_router.include_router(module_router)
+    base_router.include_router(permissions_router)
     base_router.include_router(user_router)
+    base_router.include_router(setup_router)
+    base_router.include_router(case_router)
+    base_router.include_router(configurations_router)
+    base_router.include_router(mail_box_config_router)
+    base_router.include_router(system_audit_trial_router)
+
     base_router.include_router(document_intake_router)
     base_router.include_router(extraction_agent_router)
     base_router.include_router(doctype_router)
     base_router.include_router(prompt_registry_router)
     base_router.include_router(llm_router)
-    base_router.include_router(configurations_router)
-    base_router.include_router(mail_box_config_router)
-    base_router.include_router(clients_router)
-    base_router.include_router(roles_router)
-    base_router.include_router(permissions_router)
-    base_router.include_router(module_router)
-    base_router.include_router(setup_router)
-    base_router.include_router(case_router)
     base_router.include_router(meddra_router)
-    base_router.include_router(system_audit_trial_router)
     _app.include_router(base_router, responses={422: {"model": BaseValidationResponse}})
 
 

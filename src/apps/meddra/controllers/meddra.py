@@ -11,13 +11,14 @@ from apps.meddra.services.meddra import MeddraService
 from core.external_service_client.aicloudbase.client import AICBClient
 from core.utils.schema import BaseResponse
 
-router = APIRouter(prefix="/meddra", tags=["meddra"])
+router = APIRouter(prefix="/meddra", tags=["MedDRA"])
 
 
 @router.post(
-    "/version-list",
+    "/versions",
     status_code=status.HTTP_200_OK,
     summary="Get MedDRA versions from AiCloudBase",
+    operation_id="get-meddra-versions",
 )
 async def meddra_version_list(
     service: Annotated[MeddraService, Depends()], aicb: Annotated[AICBClient, Depends()]
@@ -29,9 +30,10 @@ async def meddra_version_list(
 
 
 @router.post(
-    "/term-search",
+    "/terms/search",
     status_code=status.HTTP_200_OK,
     summary="Search MedDRA terms from AiCloudBase",
+    operation_id="search-meddra-terms",
 )
 async def meddra_term_search(
     req: MeddraListSearchRequest,
@@ -45,9 +47,10 @@ async def meddra_term_search(
 
 
 @router.post(
-    "/detail-search",
+    "/terms/details",
     status_code=status.HTTP_200_OK,
     summary="MedDRA hierarchical detail for a specific code",
+    operation_id="get-meddra-detail",
 )
 async def meddra_detail_search(
     req: MeddraDetailSearchRequest,

@@ -8,11 +8,11 @@ from apps.ai_extraction.schemas.response import PromptTemplateResponse
 from apps.ai_extraction.services.prompt_registry import PromptRegistry
 from core.utils.schema import BaseResponse
 
-router = APIRouter(prefix="/api/prompt-templates", tags=["Prompt Templates"])
+router = APIRouter(prefix="/prompt-templates", tags=["Prompt Templates"])
 
 
 @router.post(
-    "/",
+    "",
     status_code=status.HTTP_201_CREATED,
     name="Create Prompt Template",
     description="Create a new prompt template",
@@ -45,7 +45,7 @@ async def create_prompt_template(
 
 
 @router.get(
-    "/",
+    "",
     status_code=status.HTTP_200_OK,
     name="Get Prompt Templates",
     description="Get all prompt templates",

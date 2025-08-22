@@ -6,11 +6,11 @@ from apps.ai_extraction.schemas.response import DocumentTypeResponse
 from apps.ai_extraction.services.doctype import DocTypeService
 from core.utils.schema import BaseResponse
 
-router = APIRouter(prefix="/api/doc-types", tags=["Document Types"])
+router = APIRouter(prefix="/document-types", tags=["Document Types"])
 
 
 @router.get(
-    "/get-all-doc-types",
+    "",
     status_code=status.HTTP_200_OK,
     name="Get All Document Types",
     description="Get all document types with their prompt templates and extraction agents",

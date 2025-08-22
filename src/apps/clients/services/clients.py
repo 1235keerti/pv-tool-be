@@ -46,9 +46,9 @@ class ClientService:
         else:
             return MediaType.UNKNOWN
 
-    async def get_global_clients(self) -> list[GlobalClientResponse]:
+    async def get_public_clients(self) -> list[GlobalClientResponse]:
         """
-        Get all global clients.
+        Get all public clients.
         """
         clients = await self.session.scalars(
             select(Clients).where(and_(Clients.deleted_at.is_(None), Clients.is_active))

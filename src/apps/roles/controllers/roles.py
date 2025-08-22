@@ -3,27 +3,25 @@
 It provides API endpoints for creating, updating, deleting, and retrieving roles.
 """
 
-from typing import Annotated
 import logging
+from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Path, Query, status, Request
+from fastapi import APIRouter, Body, Depends, Path, Query, Request, status
 from fastapi_pagination import Page, Params
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 
-from apps.modules.models.modules import Modules
-from apps.permissions.models.permissions import Permissions
 from apps.roles.constants import RolesSortBy
 from apps.roles.models.roles import RoleModulePermissionLink, Roles
 from apps.roles.schemas import BaseRoleResponse, CreateRoleRequest, UpdateRoleRequest
 from apps.roles.schemas.response import RoleResponse, RoleStatusResponse
 from apps.roles.services import RoleService
-from apps.users.models.user import Users
-from apps.users.utils import current_user, permission_required
-from core.utils.schema import BaseResponse
 from apps.system_audit_trial.constants import AuditLogModule
 from apps.system_audit_trial.services import SystemAuditTrialService
+from apps.users.models.user import Users
+from apps.users.utils import current_user, permission_required
 from constants.messages import STATUS_CHANGED_REASON
+from core.utils.schema import BaseResponse
 
 router = APIRouter(prefix="/roles", tags=["Roles"])
 
@@ -32,6 +30,7 @@ router = APIRouter(prefix="/roles", tags=["Roles"])
     "",
     status_code=status.HTTP_201_CREATED,
     name="Create role",
+    description="Create a new role",
     operation_id="create-role",
     dependencies=[Depends(permission_required(["roles"], ["role-management"]))],
 )
@@ -62,7 +61,7 @@ async def create_role(
     role = await service.create_role(
         **body.model_dump(),
         client_id=user.get("client_id"),
-        user_id=user.get("user").id
+        user_id=user.get("user").id,
     )
 
     # Create audit trail for role creation (with error handling)
@@ -71,10 +70,12 @@ async def create_role(
         stmt = (
             select(Roles)
             .options(
-                selectinload(Roles.role_module_permission_links)
-                .selectinload(RoleModulePermissionLink.module),
-                selectinload(Roles.role_module_permission_links)
-                .selectinload(RoleModulePermissionLink.permission)
+                selectinload(Roles.role_module_permission_links).selectinload(
+                    RoleModulePermissionLink.module
+                ),
+                selectinload(Roles.role_module_permission_links).selectinload(
+                    RoleModulePermissionLink.permission
+                ),
             )
             .filter_by(id=role.id)
         )
@@ -84,16 +85,16 @@ async def create_role(
         new_data = {
             "name": role_data.name,
             "description": role_data.description,
-            "modules": {}
+            "modules": {},
         }
 
         if role_data.role_module_permission_links:
             for mp in role_data.role_module_permission_links:
                 if mp.module and mp.permission:
                     module_name = mp.module.name
-                    if module_name not in new_data['modules']:
-                        new_data['modules'][module_name] = []
-                    new_data['modules'][module_name].append(mp.permission.name)
+                    if module_name not in new_data["modules"]:
+                        new_data["modules"][module_name] = []
+                    new_data["modules"][module_name].append(mp.permission.name)
 
         await audit_service.create_audit_trail(
             request=request,
@@ -103,7 +104,7 @@ async def create_role(
             old_data=None,
             new_data=new_data,
             reason="",
-            record_name=body.name
+            record_name=body.name,
         )
 
     except Exception as e:
@@ -117,6 +118,7 @@ async def create_role(
     "",
     status_code=status.HTTP_200_OK,
     name="Get all roles",
+    description="Get all roles",
     operation_id="get-all-roles",
     dependencies=[Depends(permission_required(["roles"], ["role-management"]))],
 )
@@ -152,6 +154,7 @@ async def get_all_roles(
     "/{role_id}",
     status_code=status.HTTP_200_OK,
     name="Get role by id",
+    description="Get role by id",
     operation_id="get-role-by-key",
     dependencies=[Depends(permission_required(["roles"], ["role-management"]))],
 )
@@ -173,15 +176,14 @@ async def get_role_by_id(
       - RoleNotFoundError: If the role with the given key is not found.
     """
 
-    return BaseResponse(
-        data=await service.get_role_by_id(role_id=role_id)
-    )
+    return BaseResponse(data=await service.get_role_by_id(role_id=role_id))
 
 
 @router.put(
     "/{role_id}",
     status_code=status.HTTP_200_OK,
     name="Update role",
+    description="Update role",
     operation_id="update-role",
     dependencies=[Depends(permission_required(["roles"], ["role-management"]))],
 )
@@ -216,10 +218,12 @@ async def update_role(
     stmt = (
         select(Roles)
         .options(
-            selectinload(Roles.role_module_permission_links)
-            .selectinload(RoleModulePermissionLink.module),
-            selectinload(Roles.role_module_permission_links)
-            .selectinload(RoleModulePermissionLink.permission)
+            selectinload(Roles.role_module_permission_links).selectinload(
+                RoleModulePermissionLink.module
+            ),
+            selectinload(Roles.role_module_permission_links).selectinload(
+                RoleModulePermissionLink.permission
+            ),
         )
         .filter_by(id=role_id)
     )
@@ -229,22 +233,22 @@ async def update_role(
     old_data = {
         "name": role_data.name,
         "description": role_data.description,
-        "modules": {}
+        "modules": {},
     }
 
     if role_data.role_module_permission_links:
         for mp in role_data.role_module_permission_links:
             if mp.module and mp.permission:
                 module_name = mp.module.name
-                if module_name not in old_data['modules']:
-                    old_data['modules'][module_name] = []
-                old_data['modules'][module_name].append(mp.permission.name)
+                if module_name not in old_data["modules"]:
+                    old_data["modules"][module_name] = []
+                old_data["modules"][module_name].append(mp.permission.name)
 
     role = await service.update_role(
         role_id=role_id,
         **body.model_dump(),
         client_id=user.get("client_id"),
-        user_id=user.get("user").id
+        user_id=user.get("user").id,
     )
 
     # Create audit trail for role update (with error handling)
@@ -254,10 +258,12 @@ async def update_role(
             stmt = (
                 select(Roles)
                 .options(
-                    selectinload(Roles.role_module_permission_links)
-                    .selectinload(RoleModulePermissionLink.module),
-                    selectinload(Roles.role_module_permission_links)
-                    .selectinload(RoleModulePermissionLink.permission)
+                    selectinload(Roles.role_module_permission_links).selectinload(
+                        RoleModulePermissionLink.module
+                    ),
+                    selectinload(Roles.role_module_permission_links).selectinload(
+                        RoleModulePermissionLink.permission
+                    ),
                 )
                 .filter_by(id=role_id)
             )
@@ -267,16 +273,16 @@ async def update_role(
             new_data = {
                 "name": updated_role_data.name,
                 "description": updated_role_data.description,
-                "modules": {}
+                "modules": {},
             }
-                
+
             if updated_role_data.role_module_permission_links:
                 for mp in updated_role_data.role_module_permission_links:
                     if mp.module and mp.permission:
                         module_name = mp.module.name
-                        if module_name not in new_data['modules']:
-                            new_data['modules'][module_name] = []
-                        new_data['modules'][module_name].append(mp.permission.name)
+                        if module_name not in new_data["modules"]:
+                            new_data["modules"][module_name] = []
+                        new_data["modules"][module_name].append(mp.permission.name)
 
             await audit_service.create_audit_trail(
                 request=request,
@@ -286,7 +292,7 @@ async def update_role(
                 old_data=old_data,
                 new_data=new_data,
                 reason="",
-                record_name=body.name
+                record_name=body.name,
             )
 
         except Exception as e:
@@ -299,6 +305,7 @@ async def update_role(
 @router.patch(
     "/{role_id}/status",
     name="Make role active/Inactive",
+    description="Make role active/Inactive",
     operation_id="change-role-status",
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(permission_required(["roles"], ["role-management"]))],
@@ -328,17 +335,17 @@ async def change_role_status(
     # Get existing role data for audit comparison
     existing_role = await service.get_role_by_id(role_id=role_id)
     if existing_role:
-        old_data = {
-            "is_active": existing_role.is_active
-        }
+        old_data = {"is_active": existing_role.is_active}
         record_name = existing_role.name
     else:
         old_data = {}
         record_name = ""
 
     # Change role status
-    result = await service.change_role_status(role_id=role_id, current_user_id=user.get("user").id)
-    
+    result = await service.change_role_status(
+        role_id=role_id, current_user_id=user.get("user").id
+    )
+
     # Create audit trail for role status change (with error handling)
     try:
         await audit_service.create_audit_trail(
@@ -347,9 +354,12 @@ async def change_role_status(
             to_user_id=None,
             module_name=AuditLogModule.ROLE,
             old_data=old_data,
-            new_data={"is_active": not old_data.get("is_active", False), "reason": STATUS_CHANGED_REASON},
+            new_data={
+                "is_active": not old_data.get("is_active", False),
+                "reason": STATUS_CHANGED_REASON,
+            },
             reason=STATUS_CHANGED_REASON,
-            record_name=record_name
+            record_name=record_name,
         )
     except Exception as e:
         # Log the audit trail error but don't fail the main operation

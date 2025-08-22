@@ -2,27 +2,24 @@ import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
-from fastapi.responses import JSONResponse
 from ulid import ULID
 
-import constants
 from apps.ai_extraction.schemas.request import DocType
 from apps.ai_extraction.services.audit_logger import AuditLogger
-from apps.document_intake.schemas.request import DocumentUploadRequest
 from apps.document_intake.schemas.response import DocumentExtractionResponse
 from apps.document_intake.services.document_intake_service import DocumentIntakeService
 from core.utils.schema import BaseResponse
 
-router = APIRouter(prefix="/api/document-intake", tags=["Document Intake"])
+router = APIRouter(prefix="/extractions", tags=["Document Extraction"])
 logger = logging.getLogger(__name__)
 
 
 @router.post(
-    "/extract",
+    "",
     status_code=status.HTTP_200_OK,
     name="Extract Document",
     description="Upload a PDF document for AI extraction",
-    operation_id="extract_document",
+    operation_id="extract-document",
 )
 async def extract_document_endpoint(
     service: Annotated[DocumentIntakeService, Depends()],

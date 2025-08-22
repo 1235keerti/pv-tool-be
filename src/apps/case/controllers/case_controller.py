@@ -10,7 +10,7 @@ from apps.case.services.case_service import CaseService
 from apps.users.utils import permission_required
 from core.utils.schema import BaseResponse
 
-router = APIRouter(prefix="/api/cases", tags=["Cases"])
+router = APIRouter(prefix="/cases", tags=["Cases"])
 
 
 @router.post(
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/cases", tags=["Cases"])
     response_model=BaseResponse[CaseResponse],
     name="Create Case",
     description="Create a new case",
-    operation_id="create_case",
+    operation_id="create-case",
     dependencies=[Depends(permission_required(["setup"], ["aer-numbering"]))],
 )
 async def create_case(
@@ -43,7 +43,7 @@ async def create_case(
     response_model=BaseResponse[CaseResponse],
     name="Get Case",
     description="Get a case by ID",
-    operation_id="get_case",
+    operation_id="get-case-by-number",
 )
 async def get_case(
     case_number: Annotated[str, Path(..., description="Case number")],

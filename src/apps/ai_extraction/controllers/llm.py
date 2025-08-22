@@ -19,7 +19,7 @@ from apps.ai_extraction.schemas.response import (
 from apps.ai_extraction.services.llm import LLMService
 from core.utils.schema import BaseResponse
 
-router = APIRouter(prefix="/api/llm", tags=["LLM Management"])
+router = APIRouter(prefix="/llm", tags=["LLM Management"])
 
 
 # LLM Provider Endpoints

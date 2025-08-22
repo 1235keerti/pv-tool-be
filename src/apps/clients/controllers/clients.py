@@ -1,7 +1,8 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, status, Request
+from fastapi import APIRouter, Depends, Path, Request, status
 
+from apps.clients.constants import ClientMessage
 from apps.clients.schemas.request import (
     CreateClientRequest,
     ListClientsRequest,
@@ -17,23 +18,23 @@ from apps.clients.schemas.response import (
 )
 from apps.clients.services.clients import ClientService
 from apps.system_audit_trial.constants import AuditLogModule
+from apps.system_audit_trial.services import SystemAuditTrialService
 from apps.users.models.user import Users
 from apps.users.utils import current_user, permission_required
-from apps.clients.constants import ClientMessage
 from constants.messages import STATUS_CHANGED_REASON
 from core.utils.schema import BaseResponse
-from apps.system_audit_trial.services import SystemAuditTrialService
 
 router = APIRouter(prefix="/clients", tags=["Clients"])
 
 
 @router.post(
-    "/",
+    "",
     status_code=status.HTTP_201_CREATED,
     response_model=BaseResponse[CreateClientResponse],
     name="Create Client",
     description="Create a new client (Access token required)",
     dependencies=[Depends(permission_required(["clients"], ["client-management"]))],
+    operation_id="create-client",
 )
 async def create_client(
     request: Request,
@@ -70,7 +71,7 @@ async def create_client(
         old_data=None,
         new_data=client_data.dict(),
         reason="",
-        record_name=client_data.name
+        record_name=client_data.name,
     )
 
     return BaseResponse(
@@ -81,12 +82,63 @@ async def create_client(
 
 
 @router.get(
+    "",
+    status_code=status.HTTP_200_OK,
+    response_model=BaseResponse[ClientListResponse],
+    name="List Clients",
+    description="List all clients with pagination and filters (returns only id, name, and code)",
+    dependencies=[Depends(permission_required(["clients"], ["client-management"]))],
+    operation_id="list-clients",
+)
+async def list_clients(
+    service: Annotated[ClientService, Depends()],
+    user: Annotated[tuple[Users, str], Depends(current_user)],
+    params: Annotated[ListClientsRequest, Depends()],
+) -> BaseResponse[ClientListResponse]:
+    """
+    List all clients with filtering, searching, and pagination.
+    Returns only id, name, and code for each client.
+
+    Args:
+        params: List parameters including filters and pagination
+        service: ClientService instance for business logic
+
+    Returns:
+        BaseResponse with paginated list of clients (id, name, code only)
+
+    Raises:
+        NotFoundError: If client not found
+    """
+    clients = await service.list_clients(params=params)
+
+    return BaseResponse(data=clients)
+
+
+@router.get(
+    "/public",
+    status_code=status.HTTP_200_OK,
+    response_model=BaseResponse[list[GlobalClientResponse]],
+    name="Get public clients",
+    description="Get public clients",
+    operation_id="get-public-clients",
+)
+async def get_public_clients(
+    service: Annotated[ClientService, Depends()]
+) -> BaseResponse[list[GlobalClientResponse]]:
+    """
+    Get public clients
+    """
+    return BaseResponse(data=await service.get_public_clients())
+
+
+@router.get(
     "/{client_id}",
     status_code=status.HTTP_200_OK,
     response_model=BaseResponse[ClientResponse],
     name="Get Client",
     description="Get client by ID (Access token required)",
     dependencies=[Depends(permission_required(["clients"], ["client-management"]))],
+    operation_id="get-client",
 )
 async def get_client(
     service: Annotated[ClientService, Depends()],
@@ -111,22 +163,6 @@ async def get_client(
     return BaseResponse(data=service._to_response(client))
 
 
-@router.get(
-    "/global/clients",
-    status_code=status.HTTP_200_OK,
-    response_model=BaseResponse[list[GlobalClientResponse]],
-    name="Get global clients",
-    description="Get global clients",
-)
-async def get_global_clients(
-    service: Annotated[ClientService, Depends()]
-) -> BaseResponse[list[GlobalClientResponse]]:
-    """
-    Get global clients
-    """
-    return BaseResponse(data=await service.get_global_clients())
-
-
 @router.put(
     "/{client_id}",
     status_code=status.HTTP_200_OK,
@@ -134,6 +170,7 @@ async def get_global_clients(
     name="Update Client",
     description="Update client (Access token required)",
     dependencies=[Depends(permission_required(["clients"], ["client-management"]))],
+    operation_id="update-client",
 )
 async def update_client(
     request: Request,
@@ -168,8 +205,12 @@ async def update_client(
         "name": existing_client.name,
         "code": existing_client.code,
         "media": {
-            "file_name": existing_client.media.file_name,
-            "file_path": existing_client.media.file_path,
+            "file_name": (
+                existing_client.media.file_name if existing_client.media else None
+            ),
+            "file_path": (
+                existing_client.media.file_path if existing_client.media else None
+            ),
         },
         "description": existing_client.description,
         "meta_data": existing_client.meta_data,
@@ -187,44 +228,12 @@ async def update_client(
         old_data=old_data,
         new_data=client_data.dict(),
         reason=client_data.reason,
-        record_name=client_data.name
+        record_name=client_data.name,
     )
 
     return BaseResponse(
         data=UpdateClientResponse(id=client.id, message=ClientMessage.CLIENT_UPDATED)
     )
-
-
-@router.get(
-    "/",
-    status_code=status.HTTP_200_OK,
-    response_model=BaseResponse[ClientListResponse],
-    name="List Clients",
-    description="List all clients with pagination and filters (returns only id, name, and code)",
-    dependencies=[Depends(permission_required(["clients"], ["client-management"]))],
-)
-async def list_clients(
-    service: Annotated[ClientService, Depends()],
-    user: Annotated[tuple[Users, str], Depends(current_user)],
-    params: Annotated[ListClientsRequest, Depends()],
-) -> BaseResponse[ClientListResponse]:
-    """
-    List all clients with filtering, searching, and pagination.
-    Returns only id, name, and code for each client.
-
-    Args:
-        params: List parameters including filters and pagination
-        service: ClientService instance for business logic
-
-    Returns:
-        BaseResponse with paginated list of clients (id, name, code only)
-
-    Raises:
-        NotFoundError: If client not found
-    """
-    clients = await service.list_clients(params=params)
-
-    return BaseResponse(data=clients)
 
 
 @router.patch(
@@ -259,13 +268,13 @@ async def change_client_status(
     # Get existing client data for audit comparison
     existing_client = await service.get_client_by_id(client_id)
     reason = STATUS_CHANGED_REASON
-    old_data = {
-        "is_active": existing_client.is_active
-    }
+    old_data = {"is_active": existing_client.is_active}
 
     # Change client status
-    result = await service.change_client_status(client_id=client_id, current_user_id=user.get("user").id)
-    
+    result = await service.change_client_status(
+        client_id=client_id, current_user_id=user.get("user").id
+    )
+
     # Create audit trail for client status change
     await audit_service.create_audit_trail(
         request=request,
@@ -275,7 +284,7 @@ async def change_client_status(
         old_data=old_data,
         new_data={"is_active": existing_client.is_active, "reason": reason},
         reason=reason,
-        record_name=existing_client.name
+        record_name=existing_client.name,
     )
 
     return BaseResponse(data=result)

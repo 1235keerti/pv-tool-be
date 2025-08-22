@@ -13,7 +13,7 @@ router = APIRouter(prefix="/master", tags=["Master"])
     "/enums",
     status_code=status.HTTP_200_OK,
     description="Get All enum Masters Details",
-    operation_id="get_master_details",
+    operation_id="get-all-master-details",
 )
 async def get_all_master_details(
     service: Annotated[MasterService, Depends()]

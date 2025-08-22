@@ -26,11 +26,11 @@ router = APIRouter(prefix="/setup", tags=["Setup"])
 
 
 @router.post(
-    "/upload-excel",
+    "/imports/excel",
     status_code=status.HTTP_200_OK,
     name="Upload Excel file for master setup data",
     description="Upload an Excel file containing master setup data. The file should have a sheet named 'Lookup' and 'Lookup Values' with required columns.",
-    operation_id="upload_excel_file",
+    operation_id="upload-excel-file",
 )
 async def upload_excel_file(
     file: Annotated[UploadFile, File(...)], service: Annotated[SetupService, Depends()]
@@ -43,11 +43,11 @@ async def upload_excel_file(
 
 
 @router.get(
-    "/codelist/lookup",
+    "/lookups/codelists",
     status_code=status.HTTP_200_OK,
     name="Get lookup list for code-list",
     description="Get list of all active lookup entries with their id, name, slug and type.",
-    operation_id="get_codelist_lookup_list",
+    operation_id="get-codelist-lookup-list",
     dependencies=[Depends(permission_required(["setup"], ["code-list"]))],
 )
 async def get_codelist_lookup_list(
@@ -89,11 +89,11 @@ async def get_codelist_lookup_list(
 
 
 @router.get(
-    "/nflist/lookup",
+    "/lookups/nf-lists",
     status_code=status.HTTP_200_OK,
     name="Get lookup list for nf-list",
     description="Get list of all active lookup entries with their id, name, slug and type.",
-    operation_id="get_nflist_lookup_list",
+    operation_id="get-nflist-lookup-list",
     dependencies=[Depends(permission_required(["setup"], ["null-flavour-list"]))],
 )
 async def get_nflist_lookup_list(
@@ -135,11 +135,11 @@ async def get_nflist_lookup_list(
 
 
 @router.get(
-    "/codelist/lookup/{lookup_id}/values",
+    "/lookups/codelists/{lookup_id}/values",
     status_code=status.HTTP_200_OK,
     name="Get codelist lookup values by lookup id",
     description="Get paginated list of lookup values for a given codelist lookup id.",
-    operation_id="get_codelist_lookup_values",
+    operation_id="get-codelist-lookup-values",
     dependencies=[Depends(permission_required(["setup"], ["code-list"]))],
 )
 async def get_codelist_lookup_values(
@@ -181,11 +181,11 @@ async def get_codelist_lookup_values(
 
 
 @router.get(
-    "/nflist/lookup/{lookup_id}/values",
+    "/lookups/nf-lists/{lookup_id}/values",
     status_code=status.HTTP_200_OK,
     name="Get nflist lookup values by lookup id",
     description="Get paginated list of lookup values for a given nflist lookup id.",
-    operation_id="get_nflist_lookup_values",
+    operation_id="get-nflist-lookup-values",
     dependencies=[Depends(permission_required(["setup"], ["null-flavour-list"]))],
 )
 async def get_nflist_lookup_values(
@@ -227,11 +227,11 @@ async def get_nflist_lookup_values(
 
 
 @router.post(
-    "/lookup/{lookup_id}/codelist/values",
+    "/lookups/codelists/{lookup_id}/values",
     status_code=status.HTTP_201_CREATED,
     name="Create code-list lookup value",
     description="Create a lookup value for a given lookup id (code-list).",
-    operation_id="create_lookup_value",
+    operation_id="create-lookup-value",
     dependencies=[Depends(permission_required(["setup"], ["code-list"]))],
 )
 async def create_lookup_value(
@@ -250,11 +250,11 @@ async def create_lookup_value(
 
 
 @router.post(
-    "/lookup/{lookup_id}/nflist/values",
+    "/lookups/nf-lists/{lookup_id}/values",
     status_code=status.HTTP_201_CREATED,
     name="Create nf-list lookup value",
     description="Create an nf-list lookup value for a given lookup id.",
-    operation_id="create_nf_lookup_value",
+    operation_id="create-nf-lookup-value",
     dependencies=[Depends(permission_required(["setup"], ["null-flavour-list"]))],
 )
 async def create_nf_lookup_value(
@@ -273,15 +273,15 @@ async def create_nf_lookup_value(
 
 
 @router.patch(
-    "/lookup/values/codelist/{lookup_value_id}",
+    "/lookups/codelists/values/{value_id}",
     status_code=status.HTTP_200_OK,
     name="Update codelist lookup value",
     description="Update a codelist lookup value. Allows updating name, e2b codes, and active status.",
-    operation_id="update_codelist_lookup_value",
+    operation_id="update-codelist-lookup-value",
     dependencies=[Depends(permission_required(["setup"], ["code-list"]))],
 )
 async def update_codelist_lookup_value(
-    lookup_value_id: Annotated[str, Path(..., description="Lookup value id")],
+    value_id: Annotated[str, Path(..., description="Lookup value id")],
     body: Annotated[
         UpdateCodeListLookupValueRequest, Body(..., description="Request body")
     ],
@@ -290,21 +290,21 @@ async def update_codelist_lookup_value(
     """Update a codelist lookup value. Allows updating name, e2b codes, and active status."""
     return BaseResponse(
         data=await service.update_codelist_lookup_value(
-            lookup_value_id=lookup_value_id, **body.model_dump()
+            lookup_value_id=value_id, **body.model_dump()
         )
     )
 
 
 @router.patch(
-    "/lookup/values/nflist/{lookup_value_id}",
+    "/lookups/nf-lists/values/{value_id}",
     status_code=status.HTTP_200_OK,
     name="Update nflist lookup value",
     description="Update an nflist lookup value. Only name and active status can be updated.",
-    operation_id="update_nflist_lookup_value",
+    operation_id="update-nflist-lookup-value",
     dependencies=[Depends(permission_required(["setup"], ["null-flavour-list"]))],
 )
 async def update_nflist_lookup_value(
-    lookup_value_id: Annotated[str, Path(..., description="Lookup value id")],
+    value_id: Annotated[str, Path(..., description="Lookup value id")],
     body: Annotated[
         UpdateNFListLookupValueRequest, Body(..., description="Request body")
     ],
@@ -313,20 +313,20 @@ async def update_nflist_lookup_value(
     """Update an nflist lookup value. Only name and active status can be updated."""
     return BaseResponse(
         data=await service.update_nflist_lookup_value(
-            lookup_value_id=lookup_value_id, **body.model_dump()
+            lookup_value_id=value_id, **body.model_dump()
         )
     )
 
 
 @router.post(
-    "/lookup/values-by-slugs",
+    "/lookups/values/search-by-slugs",
     status_code=status.HTTP_200_OK,
     name="Get lookup values by slugs",
     description=(
         "Accepts a list of slugs and returns a mapping from slug to its list of lookup values. "
         "If a slug is not found, an empty list is returned for that slug."
     ),
-    operation_id="get_lookup_values_by_slugs",
+    operation_id="get-lookup-values-by-slugs",
 )
 async def get_lookup_values_by_slugs(
     body: Annotated[LookupValuesBySlugsRequest, Body(..., description="Request body")],
@@ -339,12 +339,12 @@ async def get_lookup_values_by_slugs(
 
 
 @router.post(
-    "/configurations/{client_id}",
+    "/clients/{client_id}/case-number-configurations",
     status_code=status.HTTP_201_CREATED,
     response_model=BaseResponse[CaseNumberConfigurationResponse],
     name="Create Case Number Configuration",
     description="Create a new case number configuration",
-    operation_id="create_case_configuration",
+    operation_id="create-case-configuration",
     dependencies=[Depends(permission_required(["setup"], ["aer-numbering"]))],
 )
 async def create_configuration(
@@ -368,12 +368,12 @@ async def create_configuration(
 
 
 @router.get(
-    "/configurations/{client_id}",
+    "/clients/{client_id}/case-number-configurations",
     status_code=status.HTTP_200_OK,
     response_model=BaseResponse[list[CaseNumberConfigurationResponse]],
     name="List Case Number Configurations",
     description="List all case number configurations with optional active status filter",
-    operation_id="list_case_configurations",
+    operation_id="list-case-configurations",
     dependencies=[Depends(permission_required(["setup"], ["aer-numbering"]))],
 )
 async def list_configurations(
@@ -398,7 +398,7 @@ async def list_configurations(
 
 
 @router.put(
-    "/{client_id}/configurations/{config_id}/active",
+    "/clients/{client_id}/case-number-configurations/{config_id}/activation",
     status_code=status.HTTP_200_OK,
     response_model=BaseResponse[CaseNumberConfigurationResponse],
     name="Set Active Configuration",
@@ -426,7 +426,7 @@ async def set_configuration_active(
 
 
 @router.patch(
-    "/{client_id}/configurations/{config_id}",
+    "/clients/{client_id}/case-number-configurations/{config_id}",
     status_code=status.HTTP_200_OK,
     response_model=BaseResponse[CaseNumberConfigurationResponse],
     name="Update Case Number Configuration",

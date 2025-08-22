@@ -10,15 +10,15 @@ from apps.mail_box_config.schemas.response import MicrosoftCredentialsResponse
 from apps.mail_box_config.services.configurations import MicrosoftCredentialsService
 from core.utils.schema import BaseResponse, SuccessResponse
 
-router = APIRouter(tags=["Microsoft Credentials"])
+router = APIRouter(prefix="/integrations", tags=["Microsoft (Tenant) Credentials"])
 
 
 @router.patch(
-    "/microsoft-credentials",
+    "/microsoft/credentials",
     status_code=status.HTTP_200_OK,
     name="Update Microsoft Credentials",
     description="This endpoint updates microsoft credentials.",
-    operation_id="update_microsoft_credentials",
+    operation_id="update-microsoft-credentials",
 )
 async def update_microsoft_credentials(
     request: FastAPIRequest,
@@ -42,11 +42,11 @@ async def update_microsoft_credentials(
 
 
 @router.get(
-    "/microsoft-credentials",
+    "/microsoft/credentials",
     status_code=status.HTTP_200_OK,
     name="Get Tenant Configurations",
     description="This endpoint retrieves microsoft credentials.",
-    operation_id="get_microsoft_credentials",
+    operation_id="get-microsoft-credentials",
 )
 async def get_microsoft_credentials(
     service: Annotated[MicrosoftCredentialsService, Depends()]

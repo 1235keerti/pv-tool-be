@@ -11,13 +11,11 @@ from apps.users.utils import current_user
 from core.constants import SortType
 from core.utils.schema import BaseResponse
 
-router = APIRouter(
-    prefix="/modules", tags=["Modules"],
-)
+router = APIRouter(prefix="/modules", tags=["Modules"])
 
 
 @router.get(
-    "", status_code=status.HTTP_200_OK, name="List Modules", operation_id="list_modules"
+    "", status_code=status.HTTP_200_OK, name="List Modules", operation_id="list-modules"
 )
 async def get_all_modules(
     service: Annotated[ModuleService, Depends()],

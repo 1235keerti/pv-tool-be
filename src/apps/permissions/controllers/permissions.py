@@ -13,13 +13,15 @@ from apps.users.utils import current_user
 from core.constants import SortType
 from core.utils.schema import BaseResponse
 
-router = APIRouter(
-    prefix="/permissions",
-    tags=["Permissions"],
+router = APIRouter(prefix="/permissions", tags=["Permissions"])
+
+
+@router.get(
+    "",
+    status_code=status.HTTP_200_OK,
+    name="Get all permissions",
+    operation_id="get-all-permissions",
 )
-
-
-@router.get("", status_code=status.HTTP_200_OK, name="Get all permissions")
 async def get_all_permissions(
     params: Annotated[Params, Depends()],
     service: Annotated[PermissionService, Depends()],
@@ -44,7 +46,7 @@ async def get_all_permissions(
       - PermissionNotFoundError: If a permission with the same name not exists.
 
     """
-    
+
     return BaseResponse(
         data=await service.get_all_permissions(
             params=params, sort_by=sort_by, sort_type=sort_type, search=search
