@@ -169,31 +169,15 @@ async def create_document_intake_entry(
 def process_email_content(
     email_body: str, attachment_data: Optional[dict] = None
 ) -> dict:
-    """Process email content and create necessary entries.
-
-    Args:
-        email_body: The email body content
-        attachment_data: Optional dictionary containing attachment info:
-            - file_name: Name of the attachment
-            - file_path: Path where attachment is stored
-            - file_size: Size of the attachment in bytes
-            - file_content: Binary content of the file (from email attachment)
-
-    Returns:
-        dict: Processing result containing:
-            - request_id: The document intake request ID
-            - intake_id: The document intake entry ID
-            - media_id: The media entry ID (if attachment was processed)
-            - status: Processing status
-            - extraction_status: Status of AI extraction (if applicable)
-            - extraction_data: Results from AI extraction (if applicable)
-    """
+    """Process email content and create necessary entries."""
     try:
         loop = get_or_create_event_loop()
 
         # If we have attachment data, create media entry first
         if attachment_data:
-            print(f"Processing attachment: {attachment_data['file_name']}")
+            print(
+                f"[EMAIL PROCESSING] Processing attachment: {attachment_data['file_name']}"
+            )
 
             # Generate unique filename
             unique_id = str(ULID())
@@ -212,11 +196,11 @@ def process_email_content(
                     raise ValueError("No file content provided in attachment_data")
 
                 # Save the file content
-                print(f"Saving file to: {file_path}")
+                print(f"[EMAIL PROCESSING] Saving file to: {file_path}")
                 with open(file_path, "wb") as f:
                     f.write(file_content)
 
-                print(f"File saved successfully at: {file_path}")
+                print(f"[EMAIL PROCESSING] File saved successfully at: {file_path}")
 
                 # Create media entry with file content
                 media_entry = loop.run_until_complete(
@@ -226,13 +210,18 @@ def process_email_content(
                         file_type=MediaType.DOCUMENT,
                     )
                 )
-                print(f"Created media entry with ID: {media_entry.id}")
+                print(
+                    f"[EMAIL PROCESSING] Created media entry with ID: {media_entry.id}"
+                )
 
                 # Create document intake entry with media reference
                 request_id, intake_id = loop.run_until_complete(
                     create_document_intake_entry(
                         email_body=email_body, media_id=media_entry.id
                     )
+                )
+                print(
+                    f"[REQUEST: {request_id}] Created document intake entry with ID: {intake_id}"
                 )
 
                 # Process the document for extraction
@@ -245,6 +234,9 @@ def process_email_content(
                             audit_logger = AuditLogger(session=session)
 
                             try:
+                                print(
+                                    f"[REQUEST: {request_id}] Starting document processing"
+                                )
                                 # Create UploadFile object from the saved file
                                 upload_file = UploadFile(
                                     filename=attachment_data["file_name"],
@@ -263,7 +255,9 @@ def process_email_content(
                                 )
 
                                 # Log the extraction output
-                                print("\nDocument Extraction Results:")
+                                print(
+                                    f"\n[REQUEST: {request_id}] Document Extraction Results:"
+                                )
                                 print("=" * 50)
                                 print(f"Request ID: {result.request_id}")
                                 print(f"Status: {result.status}")
@@ -273,11 +267,18 @@ def process_email_content(
                                 if result.error_message:
                                     print(f"Error: {result.error_message}")
                                 print("=" * 50)
+                                print(
+                                    f"[REQUEST: {request_id}] Document processing completed"
+                                )
 
                                 return result
                             except Exception as file_error:
-                                print(f"Error processing file: {str(file_error)}")
-                                print(f"File path attempted: {file_path}")
+                                print(
+                                    f"[REQUEST: {request_id}] Error processing file: {str(file_error)}"
+                                )
+                                print(
+                                    f"[REQUEST: {request_id}] File path attempted: {file_path}"
+                                )
                                 print(str(traceback.format_exc()))
                                 raise
                             finally:
@@ -285,10 +286,12 @@ def process_email_content(
                                 try:
                                     if file_path.exists():
                                         file_path.unlink()
-                                        print(f"Cleaned up temporary file: {file_path}")
+                                        print(
+                                            f"[REQUEST: {request_id}] Cleaned up temporary file: {file_path}"
+                                        )
                                 except Exception as cleanup_error:
                                     print(
-                                        f"Error cleaning up temporary file: {cleanup_error}"
+                                        f"[REQUEST: {request_id}] Error cleaning up temporary file: {cleanup_error}"
                                     )
 
                 # Run document processing
@@ -305,16 +308,20 @@ def process_email_content(
                 }
 
             except Exception as e:
-                print(f"Error in media/intake creation: {str(e)}")
+                print(f"[EMAIL PROCESSING] Error in media/intake creation: {str(e)}")
                 print(str(traceback.format_exc()))
 
                 # Clean up the temporary file if it exists
                 try:
                     if file_path.exists():
                         file_path.unlink()
-                        print(f"Cleaned up temporary file after error: {file_path}")
+                        print(
+                            f"[EMAIL PROCESSING] Cleaned up temporary file after error: {file_path}"
+                        )
                 except Exception as cleanup_error:
-                    print(f"Error cleaning up temporary file: {cleanup_error}")
+                    print(
+                        f"[EMAIL PROCESSING] Error cleaning up temporary file: {cleanup_error}"
+                    )
 
                 # Create document intake entry with failed status
                 try:
@@ -326,8 +333,13 @@ def process_email_content(
                             error_message=str(e),
                         )
                     )
+                    print(
+                        f"[REQUEST: {request_id}] Created failed intake entry with ID: {intake_id}"
+                    )
                 except Exception as inner_e:
-                    print(f"Error creating failed intake entry: {str(inner_e)}")
+                    print(
+                        f"[EMAIL PROCESSING] Error creating failed intake entry: {str(inner_e)}"
+                    )
 
                 return {
                     "status": "error",
@@ -338,10 +350,13 @@ def process_email_content(
 
         else:
             # Create document intake entry without media reference
-            print("Processing email without attachment")
+            print("[EMAIL PROCESSING] Processing email without attachment")
             try:
                 request_id, intake_id = loop.run_until_complete(
                     create_document_intake_entry(email_body=email_body, media_id=None)
+                )
+                print(
+                    f"[REQUEST: {request_id}] Created intake entry without attachment, ID: {intake_id}"
                 )
 
                 return {
@@ -352,7 +367,7 @@ def process_email_content(
                     "timestamp": datetime.now(UTC).isoformat(),
                 }
             except Exception as e:
-                print(f"Error in intake creation: {str(e)}")
+                print(f"[EMAIL PROCESSING] Error in intake creation: {str(e)}")
                 print(str(traceback.format_exc()))
 
                 # Create document intake entry with failed status
@@ -365,8 +380,13 @@ def process_email_content(
                             error_message=str(e),
                         )
                     )
+                    print(
+                        f"[REQUEST: {request_id}] Created failed intake entry with ID: {intake_id}"
+                    )
                 except Exception as inner_e:
-                    print(f"Error creating failed intake entry: {str(inner_e)}")
+                    print(
+                        f"[EMAIL PROCESSING] Error creating failed intake entry: {str(inner_e)}"
+                    )
 
                 return {
                     "status": "error",
@@ -376,7 +396,7 @@ def process_email_content(
                 }
 
     except Exception as e:
-        print(f"Error processing email content: {str(e)}")
+        print(f"[EMAIL PROCESSING] Error processing email content: {str(e)}")
         print(str(traceback.format_exc()))
         return {
             "status": "error",
