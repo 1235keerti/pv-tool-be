@@ -58,7 +58,13 @@ if settings.is_production:
     )
     redis_pubsub = redis.pubsub()
 
-if settings.is_development or settings.is_local:
+if settings.is_development:
+    redis = Redis(
+        host=host, port=port, decode_responses=True, ssl=True, ssl_cert_reqs=None
+    )
+    redis_pubsub = redis.pubsub()
+
+if settings.is_local:
     redis = Redis(
         host=host, port=port, decode_responses=True, ssl=False, ssl_cert_reqs=None
     )
