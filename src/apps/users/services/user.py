@@ -35,7 +35,6 @@ from apps.users.exceptions import (
     PhoneAlreadyExistsError,
     UserDuplicateClientAssignmentError,
     UserNotFoundError,
-    UserNotFoundException,
 )
 from apps.users.models import UserRoleLink, Users
 from apps.users.models.user import LoginActivity
@@ -117,7 +116,7 @@ class MicrosoftSSOService:
             )
             logger.info(f"User: {user}")
             if not user:
-                logger.info(f"User not found")
+                logger.info(f"User not found, {email}")
                 await log_login_activity(
                     self.session,
                     LoginActivityCreate(
@@ -129,10 +128,12 @@ class MicrosoftSSOService:
                         ip_address=request.client.host,
                     ),
                 )
-                raise UserNotFoundException
+                return RedirectResponse(
+                    url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=User not found"
+                )
 
             if user.is_active is False:
-                logger.info(f"User is not active")
+                logger.info(f"User is not active, {email}")
                 await log_login_activity(
                     self.session,
                     LoginActivityCreate(
@@ -144,9 +145,11 @@ class MicrosoftSSOService:
                         ip_address=request.client.host,
                     ),
                 )
-                logger.info(f"UnauthorizedError")
-                raise UnauthorizedError
-            logger.info(f"User is active")
+                logger.info(f"User not active, {email}")
+                return RedirectResponse(
+                    url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=User not found"
+                )
+            logger.info(f"User is active, {email}")
             res = await create_tokens(user_id=user.id, client_slug=client_slug)
             access_token = res.get("access_token")
             refresh_token = res.get("refresh_token")
@@ -176,7 +179,9 @@ class MicrosoftSSOService:
             return RedirectResponse(url=redirect_link)
         except Exception as e:
             logger.error(f"Error: {e}", exc_info=True)
-            raise e
+            return RedirectResponse(
+                url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Something went wrong"
+            )
 
 
 class UserService:
@@ -1103,6 +1108,9 @@ class UserService:
         return await self._generate_users_pdf(users)
 
     async def _generate_users_pdf(self, users) -> bytes:
+        """
+        Generate users pdf
+        """
         buffer = BytesIO()
         doc = SimpleDocTemplate(
             buffer,
@@ -1129,7 +1137,6 @@ class UserService:
             textColor=colors.darkblue,
             spaceAfter=15,
         )
-        normal_style = styles["Normal"]
 
         story.append(Paragraph("Users Report", title_style))
         story.append(Spacer(1, 15))
