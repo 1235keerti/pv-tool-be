@@ -2,7 +2,6 @@ import base64
 import json
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Request
 import sentry_sdk
 from cryptography.fernet import Fernet
 from cryptography.hazmat.backends import default_backend
@@ -10,12 +9,13 @@ from cryptography.hazmat.primitives import padding as crypto_padding
 from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from fastapi import Request
 from sqlalchemy import select
 
-from apps.system_audit_trial.constants import AuditLogOperationType
 import constants
 from apps.mail_box_config.models.credentials import MicrosoftCredentialsConfig
 from apps.mail_box_config.models.mail_box import MicrosoftMailBoxConfig
+from apps.system_audit_trial.constants import AuditLogOperationType
 from apps.tenant.models.models import Tenant
 from apps.users.exceptions import EmptyDescriptionException, InvalidEncryptedData
 from config import settings
@@ -232,21 +232,21 @@ def get_operation_type(method: str) -> AuditLogOperationType:
     elif method_upper in ["PUT", "PATCH"]:
         return AuditLogOperationType.UPDATE
 
-    
+
 def extract_ip_address(request: Request) -> str | None:
     """Extract IP address from request."""
     # Check for forwarded headers first (for proxy/load balancer scenarios)
     forwarded_for = request.headers.get("X-Forwarded-For")
     if forwarded_for:
         return forwarded_for.split(",")[0].strip()
-    
+
     # Check for real IP header
     real_ip = request.headers.get("X-Real-IP")
     if real_ip:
         return real_ip
-    
+
     # Fallback to client host
     if request.client:
         return request.client.host
-    
+
     return None
