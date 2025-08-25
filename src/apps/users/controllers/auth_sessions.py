@@ -203,7 +203,7 @@ async def login_by_provider(
                 return (
                     await SSOOAuthClient(provider.value)
                     .oauth.create_client(provider.value)
-                    .authorize_redirect(request, redirect_uri)
+                    .authorize_redirect(request, redirect_uri, prompt="login")
                 )
             case _:
                 return RedirectResponse(url=settings.UI_LOGIN_SCREEN)
