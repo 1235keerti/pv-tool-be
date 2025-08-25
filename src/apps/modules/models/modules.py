@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from apps.permissions.models.permissions import Permissions
     from apps.roles.models.roles import RoleModulePermissionLink
 
+
 class Modules(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
     """Model for representing modules information.
 
@@ -51,14 +52,22 @@ class Modules(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
         secondary="module_permission_link",
         primaryjoin="and_(Modules.id==ModulePermissionLink.module_id, ModulePermissionLink.deleted_at==None)",
         secondaryjoin="ModulePermissionLink.permission_id == Permissions.id",
+        overlaps="module_permission_links",
     )
 
-    role_module_permission_links: Mapped[list["RoleModulePermissionLink"]] = relationship(
-        "RoleModulePermissionLink", back_populates="module", foreign_keys="[RoleModulePermissionLink.module_id]"
+    role_module_permission_links: Mapped[list["RoleModulePermissionLink"]] = (
+        relationship(
+            "RoleModulePermissionLink",
+            back_populates="module",
+            foreign_keys="[RoleModulePermissionLink.module_id]",
+            overlaps="modules",
+        )
     )
 
     module_permission_links: Mapped[list["ModulePermissionLink"]] = relationship(
-        "ModulePermissionLink", back_populates="module", foreign_keys="[ModulePermissionLink.module_id]"
+        "ModulePermissionLink",
+        back_populates="module",
+        foreign_keys="[ModulePermissionLink.module_id]",
     )
 
 
@@ -68,12 +77,20 @@ class ModulePermissionLink(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin)
     __tablename__ = "module_permission_link"
 
     module_id: Mapped[str] = mapped_column(ForeignKey("modules.id"), nullable=False)
-    permission_id: Mapped[str] = mapped_column(ForeignKey("permissions.id"), nullable=False)
+    permission_id: Mapped[str] = mapped_column(
+        ForeignKey("permissions.id"), nullable=False
+    )
 
     # Relationships
     module: Mapped["Modules"] = relationship(
-        "Modules", back_populates="module_permission_links", foreign_keys=[module_id]
+        "Modules",
+        back_populates="module_permission_links",
+        foreign_keys=[module_id],
+        overlaps="permissions",
     )
     permission: Mapped["Permissions"] = relationship(
-        "Permissions", back_populates="module_permission_links", foreign_keys=[permission_id]
+        "Permissions",
+        back_populates="module_permission_links",
+        foreign_keys=[permission_id],
+        overlaps="permissions",
     )

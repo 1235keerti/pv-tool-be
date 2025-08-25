@@ -126,13 +126,18 @@ async def create_media_entry(
 
 
 async def create_document_intake_entry(
-    email_body: str, media_id: Optional[str] = None
+    email_body: str,
+    media_id: Optional[str] = None,
+    status: DocumentIntakeStatus = DocumentIntakeStatus.PENDING,
+    error_message: Optional[str] = None,
 ) -> str:
     """Create a new document intake entry.
 
     Args:
         email_body: Content of the email
         media_id: Optional ID of associated media entry
+        status: Status of the intake (default: PENDING)
+        error_message: Optional error message if status is FAILED
 
     Returns:
         str: Created request ID
@@ -141,12 +146,15 @@ async def create_document_intake_entry(
         async with session.begin():
             request_id = str(ULID())
             doc_intake = DocumentIntakeHistory(
-                status=DocumentIntakeStatus.PENDING,
+                status=status,
                 source=DocumentIntakeSource.SYSTEM_UPLOAD,
                 email_body=email_body,
                 media_id=media_id,
                 doc_type_id="01K1AGGAEZAC16072DAMTBSXF2",
                 request_id=request_id,
+                error_message=(
+                    error_message if status == DocumentIntakeStatus.FAILED else None
+                ),
             )
             session.add(doc_intake)
             await session.flush()
@@ -181,43 +189,110 @@ def process_email_content(
 
             file_name = f"{str(ULID())}.pdf"
 
-            # Create media entry with file content
-            media_entry = loop.run_until_complete(
-                create_media_entry(
-                    file_name=file_name,
-                    file_path=file_name,
-                    file_type=MediaType.DOCUMENT,
+            try:
+                # Create media entry with file content
+                media_entry = loop.run_until_complete(
+                    create_media_entry(
+                        file_name=file_name,
+                        file_path=file_name,
+                        file_type=MediaType.DOCUMENT,
+                    )
                 )
-            )
-            print(f"Created media entry with ID: {media_entry.id}")
+                print(f"Created media entry with ID: {media_entry.id}")
 
-            # Create document intake entry with media reference
-            request_id = loop.run_until_complete(
-                create_document_intake_entry(
-                    email_body=email_body, media_id=media_entry.id
+                # Create document intake entry with media reference
+                request_id = loop.run_until_complete(
+                    create_document_intake_entry(
+                        email_body=email_body, media_id=media_entry.id
+                    )
                 )
-            )
 
-            return {
-                "request_id": request_id,
-                "media_id": media_entry.id,
-                "status": "success",
-                "timestamp": datetime.now(UTC).isoformat(),
-            }
+                # TODO: Add audit log for successful media and intake creation
+                # Audit log should include:
+                # - Action type: EMAIL_ATTACHMENT_PROCESSING
+                # - Status: SUCCESS
+                # - Media ID: media_entry.id
+                # - Request ID: request_id
+                # - File name: file_name
+                # - Timestamp: datetime.now(UTC)
+
+                return {
+                    "request_id": request_id,
+                    "media_id": media_entry.id,
+                    "status": "success",
+                    "timestamp": datetime.now(UTC).isoformat(),
+                }
+            except Exception as e:
+                print(f"Error in media/intake creation: {str(e)}")
+
+                # TODO: Add audit log for failed media/intake creation
+                # Audit log should include:
+                # - Action type: EMAIL_ATTACHMENT_PROCESSING
+                # - Status: FAILED
+                # - Error message: str(e)
+                # - File name: file_name
+                # - Timestamp: datetime.now(UTC)
+
+                # Create document intake entry with failed status
+                try:
+                    request_id = loop.run_until_complete(
+                        create_document_intake_entry(
+                            email_body=email_body,
+                            media_id=None,
+                            status=DocumentIntakeStatus.FAILED,
+                            error_message=str(e),
+                        )
+                    )
+                except Exception as inner_e:
+                    print(f"Error creating failed intake entry: {str(inner_e)}")
+
+                raise  # Re-raise the original exception
 
         else:
             # Create document intake entry without media reference
             print("Processing email without attachment")
-            request_id = loop.run_until_complete(
-                create_document_intake_entry(email_body=email_body, media_id=None)
-            )
+            try:
+                request_id = loop.run_until_complete(
+                    create_document_intake_entry(email_body=email_body, media_id=None)
+                )
 
-            return {
-                "request_id": request_id,
-                "media_id": None,
-                "status": "success",
-                "timestamp": datetime.now(UTC).isoformat(),
-            }
+                # TODO: Add audit log for successful intake creation (no attachment)
+                # Audit log should include:
+                # - Action type: EMAIL_PROCESSING
+                # - Status: SUCCESS
+                # - Request ID: request_id
+                # - Timestamp: datetime.now(UTC)
+
+                return {
+                    "request_id": request_id,
+                    "media_id": None,
+                    "status": "success",
+                    "timestamp": datetime.now(UTC).isoformat(),
+                }
+            except Exception as e:
+                print(f"Error in intake creation: {str(e)}")
+
+                # TODO: Add audit log for failed intake creation (no attachment)
+                # Audit log should include:
+                # - Action type: EMAIL_PROCESSING
+                # - Status: FAILED
+                # - Error message: str(e)
+                # - Timestamp: datetime.now(UTC)
+
+                # Create document intake entry with failed status
+                try:
+                    request_id = loop.run_until_complete(
+                        create_document_intake_entry(
+                            email_body=email_body,
+                            media_id=None,
+                            status=DocumentIntakeStatus.FAILED,
+                            error_message=str(e),
+                        )
+                    )
+                except Exception as inner_e:
+                    print(f"Error creating failed intake entry: {str(inner_e)}")
+
+                raise  # Re-raise the original exception
 
     except Exception as e:
         print(f"Error processing email content: {str(e)}")
