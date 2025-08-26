@@ -26,8 +26,8 @@ class DocumentIntakeStatus(PyEnum):
 class DocumentIntakeSource(IntEnum):
     """Source of document intake"""
 
-    USER_UPLOAD = 1
-    SYSTEM_UPLOAD = 2
+    MANUAL = 1
+    EMAIL = 2
     FTP = 3
 
 

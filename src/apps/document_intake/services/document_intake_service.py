@@ -149,7 +149,7 @@ class DocumentIntakeService:
 
             intake_record = await self.create_intake_record(
                 request_id=request_id,
-                source=DocumentIntakeSource.USER_UPLOAD,
+                source=DocumentIntakeSource.MANUAL,
                 doc_type=doc_type,
             )
 

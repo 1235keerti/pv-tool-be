@@ -151,7 +151,7 @@ async def create_document_intake_entry(
             request_id = str(ULID())
             doc_intake = DocumentIntakeHistory(
                 status=status,
-                source=DocumentIntakeSource.SYSTEM_UPLOAD,
+                source=DocumentIntakeSource.EMAIL,
                 email_body=email_body,
                 media_id=media_id,
                 doc_type_id="01K1AGGAEZAC16072DAMTBSXF2",
