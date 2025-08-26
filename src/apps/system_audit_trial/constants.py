@@ -9,6 +9,8 @@ class AuditLogModule(str, Enum):
     AER_NUMBERING = "AER Numbering"
     CODE_LIST = "Code List"
     NULLFLAVOR_LIST = "NullFlavor List"
+    ACTIVE_SUBSTANCE = "Active Substance"
+    COMPANY_PRODUCT = "Company Product"
 
 
 class AuditLogOperationType(str, Enum):

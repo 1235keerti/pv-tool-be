@@ -33,7 +33,6 @@ async def current_user(
     user = await session.scalar(
         select(Users).where(
             Users.id == token_claims.get("id"),
-            Users.clients.any(Clients.id == token_claims.get("client_id")),
         )
     )
 
