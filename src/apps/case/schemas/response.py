@@ -4,6 +4,10 @@ from typing import List, Optional
 from pydantic import Field
 
 from apps.case.types.component_types import ComponentType
+from apps.document_intake.models.document_intake import (
+    DocumentIntakeSource,
+    DocumentIntakeStatus,
+)
 from core.utils import CamelCaseModel
 
 
@@ -52,3 +56,25 @@ class CaseResponse(CamelCaseModel):
     meta_data: Optional[dict] = Field(None, description="Additional metadata")
     created_at: datetime = Field(..., description="Creation timestamp")
     updated_at: datetime = Field(..., description="Last update timestamp")
+
+
+class CaseIntakeHistoryItem(CamelCaseModel):
+    """Schema for a single case intake history item."""
+
+    request_id: str = Field(..., alias="processing_id", description="Processing ID")
+    source: DocumentIntakeSource
+    intake_by: str | None
+    created_at: datetime
+    code: str = Field(..., alias="document_type", description="Document type code")
+    status: DocumentIntakeStatus
+    error_message: str | None
+
+
+class CaseIntakeHistoryListResponse(CamelCaseModel):
+    """Response schema for case intake history listing."""
+
+    items: list[CaseIntakeHistoryItem]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int

@@ -1,7 +1,8 @@
 from enum import Enum as PyEnum
+from enum import IntEnum
 from typing import TYPE_CHECKING, List, Optional
 
-from sqlalchemy import JSON, Enum, ForeignKey, String, Text
+from sqlalchemy import JSON, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from apps.ai_extraction.models.doctype import DocTypeModel
@@ -22,11 +23,12 @@ class DocumentIntakeStatus(PyEnum):
     FAILED = "FAILED"
 
 
-class DocumentIntakeSource(PyEnum):
+class DocumentIntakeSource(IntEnum):
     """Source of document intake"""
 
-    USER_UPLOAD = "USER_UPLOAD"
-    SYSTEM_UPLOAD = "SYSTEM_UPLOAD"
+    USER_UPLOAD = 1
+    SYSTEM_UPLOAD = 2
+    FTP = 3
 
 
 class DocumentIntakeHistory(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
@@ -40,9 +42,7 @@ class DocumentIntakeHistory(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
     status: Mapped[DocumentIntakeStatus] = mapped_column(
         Enum(DocumentIntakeStatus), default=DocumentIntakeStatus.PENDING
     )
-    source: Mapped[DocumentIntakeSource] = mapped_column(
-        Enum(DocumentIntakeSource), default=DocumentIntakeSource.USER_UPLOAD
-    )
+    source: Mapped[DocumentIntakeSource] = mapped_column(Integer)
     email_body: Mapped[str | None] = mapped_column(Text, nullable=True)
     media_id: Mapped[str | None] = mapped_column(
         ForeignKey("media.id", name="fk_document_intake_media"), nullable=True
@@ -51,6 +51,8 @@ class DocumentIntakeHistory(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
 
     # Request tracking
     request_id: Mapped[str] = mapped_column(String(26), index=True)  # ULID as string
+
+    intake_by: Mapped[str | None] = mapped_column(String(50))
 
     # Processing metadata
     processing_started_at: Mapped[Optional[str]] = mapped_column(

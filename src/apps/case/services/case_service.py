@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, List, Optional, Union
 
 from fastapi import Depends
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
@@ -20,11 +20,19 @@ from apps.case.models.case import (
 )
 from apps.case.schemas.request import (
     CaseCreate,
+    CaseIntakeHistoryFilter,
     CaseNumberComponentCreate,
     CaseNumberConfigurationCreate,
 )
+from apps.case.schemas.response import CaseIntakeHistoryItem
 from apps.case.types.component_types import ComponentType
+from apps.document_intake.models.document_intake import DocumentIntakeHistory
 from core.db import db_session
+from core.utils.pagination import (
+    PaginatedResponse,
+    PaginationParams,
+    PaginationQueryBuilder,
+)
 
 
 def _get_component_signature(
@@ -117,7 +125,7 @@ class CaseService:
         await self.session.execute(
             update(CaseNumberConfiguration)
             .where(
-                CaseNumberConfiguration.is_active == True,
+                CaseNumberConfiguration.is_active,
                 CaseNumberConfiguration.client_id == client_id,
             )  # noqa: E712
             .values(is_active=False)
@@ -554,3 +562,80 @@ class CaseService:
         # Refresh configuration with updated components
         await self.session.refresh(existing_config)
         return existing_config
+
+    async def list_case_intake_history(
+        self, filters: CaseIntakeHistoryFilter
+    ) -> PaginatedResponse[CaseIntakeHistoryItem]:
+        """Get paginated list of case intake history with filters.
+
+        Args:
+            filters: Filter parameters for the query
+
+        Returns:
+            Paginated list of case intake history items
+        """
+        # Build base query with eager loading of doc_type
+        query = select(DocumentIntakeHistory).options(
+            selectinload(DocumentIntakeHistory.doc_type)
+        )
+
+        # Create query builder
+        builder = PaginationQueryBuilder(query, self.session)
+
+        # Apply filters
+        filter_conditions = []
+
+        if filters.processing_id:
+            filter_conditions.append(
+                DocumentIntakeHistory.request_id.ilike(f"%{filters.processing_id}%")
+            )
+
+        if filters.source:
+            filter_conditions.append(DocumentIntakeHistory.source == filters.source)
+
+        if filters.intake_by:
+            filter_conditions.append(
+                DocumentIntakeHistory.intake_by.ilike(f"%{filters.intake_by}%")
+            )
+
+        if filters.date_of_intake_from:
+            filter_conditions.append(
+                DocumentIntakeHistory.created_at >= filters.date_of_intake_from
+            )
+
+        if filters.code:
+            filter_conditions.append(
+                DocumentIntakeHistory.doc_type.has(code=filters.code)
+            )
+
+        if filters.status:
+            filter_conditions.append(DocumentIntakeHistory.status == filters.status)
+
+        if filter_conditions:
+            builder._query = builder._query.where(and_(*filter_conditions))
+
+        # Create pagination params
+        pagination_params = PaginationParams(page=filters.page, size=filters.page_size)
+
+        # Execute paginated query
+        result = await builder.paginate(pagination_params)
+
+        # Convert items to response format
+        response_items = []
+        for item in result.items:
+            response_items.append(
+                CaseIntakeHistoryItem(
+                    request_id=item.request_id,
+                    source=item.source,
+                    intake_by=item.intake_by,
+                    created_at=item.created_at,
+                    code=item.doc_type.code if item.doc_type else None,
+                    status=item.status,
+                    error_message=item.error_message,
+                )
+            )
+
+        # Return paginated response
+        return PaginatedResponse.create(
+            items=response_items, total=result.total, params=pagination_params
+        )

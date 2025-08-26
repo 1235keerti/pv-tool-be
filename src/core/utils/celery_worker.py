@@ -30,7 +30,7 @@ from core.common_helpers import (
 )
 from core.db import async_session, redis
 from core.exceptions import CustomException
-from core.types import FrequencyType, Providers
+from core.types import FrequencyType, IntakeBy, Providers
 from core.utils.email_utils import fetch_email_outlook
 
 celery_app = Celery(
@@ -159,6 +159,7 @@ async def create_document_intake_entry(
                 error_message=(
                     error_message if status == DocumentIntakeStatus.FAILED else None
                 ),
+                intake_by=IntakeBy.SYSTEM,
             )
             session.add(doc_intake)
             await session.flush()
