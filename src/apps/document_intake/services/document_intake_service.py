@@ -3,7 +3,7 @@ import os
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Union
+from typing import Annotated
 
 from fastapi import Depends, UploadFile
 from sqlalchemy import select
@@ -36,10 +36,7 @@ class DocumentIntakeService:
         self,
         request_id: ULID,
         source: DocumentIntakeSource,
-        file_path: str,
-        file_name: str,
         doc_type: DocType,
-        file_size: int = None,
         email_body: str = None,
         metadata: dict = None,
     ) -> DocumentIntakeHistory:
@@ -47,6 +44,7 @@ class DocumentIntakeService:
 
         # Get doc_type_id from the database
         from apps.ai_extraction.models.doctype import DocTypeModel
+        from apps.media.models.media import Media
 
         doc_type_obj = await self.session.scalar(
             select(DocTypeModel).where(DocTypeModel.code == doc_type)
@@ -55,12 +53,20 @@ class DocumentIntakeService:
         if not doc_type_obj:
             raise ValueError(f"Document type {doc_type} not found")
 
+        file_name = f"{str(ULID())}.pdf"
+
+        # Create media record first
+        media_record = Media(
+            file_name=file_name, file_path=file_name, file_type="CIOMS"
+        )
+        self.session.add(media_record)
+        await self.session.flush()  # Generate media ID
+
+        # Create intake record with media_id
         intake_record = DocumentIntakeHistory(
             request_id=str(request_id),
             source=source,
-            file_path=file_path,
-            file_name=file_name,
-            file_size=file_size,
+            media_id=media_record.id,
             doc_type_id=doc_type_obj.id,
             email_body=email_body,
             meta_data=metadata or {},
@@ -114,6 +120,8 @@ class DocumentIntakeService:
         doc_type: DocType,
         request_id: ULID,
         audit_logger: AuditLogger,
+        do_intake_entry: bool = True,
+        intake_id: str | None = None,
     ) -> DocumentExtractionResponse:
         """
         Process an uploaded document for AI extraction.
@@ -137,14 +145,13 @@ class DocumentIntakeService:
             file_size = len(content)
             await file.seek(0)
 
-        intake_record = await self.create_intake_record(
-            request_id=request_id,
-            source=DocumentIntakeSource.USER_UPLOAD,
-            file_path=file.filename or "unknown",
-            file_name=file.filename or "unknown",
-            doc_type=doc_type,
-            file_size=file_size,
-        )
+        if do_intake_entry:
+
+            intake_record = await self.create_intake_record(
+                request_id=request_id,
+                source=DocumentIntakeSource.MANUAL,
+                doc_type=doc_type,
+            )
 
         # Update status to IN_PROGRESS
         await self.update_intake_status(
@@ -187,7 +194,7 @@ class DocumentIntakeService:
                     error_code="UNSUPPORTED_FILE_TYPE",
                     error_message=error_msg,
                     failed_at_step="file_validation",
-                    document_intake_id=intake_record.id,
+                    document_intake_id=intake_id if intake_id else intake_record.id,
                 )
 
                 return DocumentExtractionResponse(
@@ -267,7 +274,7 @@ class DocumentIntakeService:
                 doc_type=doc_type,
                 file_name=file.filename or "unknown",
                 file_size=file_size,
-                document_intake_id=intake_record.id,
+                document_intake_id=intake_id if intake_id else intake_record.id,
             )
 
             # Call the AI extraction service
@@ -280,7 +287,7 @@ class DocumentIntakeService:
                 file_path=temp_file_path,
                 doc_type=doc_type,
                 audit_logger=audit_logger,
-                document_intake_id=intake_record.id,
+                document_intake_id=intake_id if intake_id else intake_record.id,
             )
 
             # Convert result to response format

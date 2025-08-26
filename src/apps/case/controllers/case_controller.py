@@ -1,16 +1,23 @@
 """Case management controller module."""
 
+from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Path, status
+from fastapi import APIRouter, Body, Depends, Path, Query, status
 
-from apps.case.schemas.request import CaseCreate
-from apps.case.schemas.response import CaseResponse
+from apps.case.schemas.request import CaseCreate, CaseIntakeHistoryFilter
+from apps.case.schemas.response import CaseIntakeHistoryItem, CaseResponse
 from apps.case.services.case_service import CaseService
-from apps.users.utils import permission_required
+from apps.document_intake.models.document_intake import (
+    DocumentIntakeSource,
+    DocumentIntakeStatus,
+)
+from apps.users.utils import current_user, permission_required
+from core.types import DocumentType
+from core.utils.pagination import PaginatedResponse
 from core.utils.schema import BaseResponse
 
-router = APIRouter(prefix="/cases", tags=["Cases"])
+router = APIRouter(prefix="/cases", tags=["Case Management"])
 
 
 @router.post(
@@ -35,6 +42,65 @@ async def create_case(
         BaseResponse containing the created case
     """
     return BaseResponse(data=await service.create_case(case))
+
+
+@router.get(
+    "/case-processing-list",
+    status_code=status.HTTP_200_OK,
+    response_model=BaseResponse[PaginatedResponse[CaseIntakeHistoryItem]],
+    name="List Case Processing History",
+    description="Get paginated list of case processing history with filters",
+    operation_id="list-case-processing-history",
+    dependencies=[Depends(current_user)],
+)
+async def list_case_processing_history(
+    service: Annotated[CaseService, Depends()],
+    processing_id: Annotated[
+        str | None, Query(description="Filter by processing ID")
+    ] = None,
+    source: Annotated[
+        DocumentIntakeSource | None, Query(description="Filter by source")
+    ] = None,
+    intake_by: Annotated[str | None, Query(description="Filter by intake by")] = None,
+    date_of_intake_from: Annotated[
+        datetime | None, Query(description="Filter by date of intake from")
+    ] = None,
+    code: Annotated[
+        DocumentType | None, Query(description="Filter by document type")
+    ] = None,
+    status: Annotated[
+        DocumentIntakeStatus | None, Query(description="Filter by status")
+    ] = None,
+    page: Annotated[int, Query(ge=1, description="Page number")] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100, description="Items per page")] = 10,
+) -> BaseResponse[PaginatedResponse[CaseIntakeHistoryItem]]:
+    """Get paginated list of case processing history with filters.
+
+    Args:
+        service: Case service instance
+        processing_id: Filter by processing ID
+        source: Filter by source
+        intake_by: Filter by intake by
+        date_of_intake_from: Filter by date of intake from
+        document_type: Filter by document type
+        status: Filter by status
+        page: Page number
+        page_size: Items per page
+
+    Returns:
+        BaseResponse containing paginated list of case processing history items
+    """
+    filters = CaseIntakeHistoryFilter(
+        processing_id=processing_id,
+        source=source,
+        intake_by=intake_by,
+        date_of_intake_from=date_of_intake_from,
+        code=code,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )
+    return BaseResponse(data=await service.list_case_intake_history(filters))
 
 
 @router.get(
