@@ -3,7 +3,7 @@ from enum import StrEnum
 
 class ActiveSubstanceErrorMessage(StrEnum):
     """Error messages for Active Substance operations."""
-    
+
     ACTIVE_SUBSTANCE_NOT_FOUND = "Active substance not found"
     ACTIVE_SUBSTANCE_ALREADY_EXISTS = "Active substance already exists"
     INVALID_STRENGTH_UNIT = "Invalid strength unit"
@@ -24,7 +24,7 @@ class ActiveSubstanceErrorMessage(StrEnum):
 
 class ActiveSubstanceMessage(StrEnum):
     """Success messages for Active Substance operations."""
-    
+
     ACTIVE_SUBSTANCE_CREATED = "Active substance created successfully"
     ACTIVE_SUBSTANCE_UPDATED = "Active substance updated successfully"
     ACTIVE_SUBSTANCE_STATUS_UPDATED = "Active substance status updated successfully"
@@ -32,7 +32,7 @@ class ActiveSubstanceMessage(StrEnum):
 
 class ActiveSubstanceSortBy(StrEnum):
     """Define enum type for sort by options for Active Substance."""
-    
+
     INGREDIENT_NAME_ASC = "ingredient_name_asc"
     INGREDIENT_NAME_DESC = "ingredient_name_desc"
     TERM_ID_ASC = "term_id_asc"
@@ -49,7 +49,7 @@ class ActiveSubstanceSortBy(StrEnum):
 
 class CompanyProductType(StrEnum):
     """Define enum type for company product type."""
-    
+
     DEVICE = "DEVICE"
     VACCINE = "VACCINE"
     DRUG = "DRUG"
@@ -58,7 +58,7 @@ class CompanyProductType(StrEnum):
 
 class CompanyProductSortBy(StrEnum):
     """Define enum type for sort by options for Company Product."""
-    
+
     TYPE_OF_PRODUCT_ASC = "type_of_product_asc"
     TYPE_OF_PRODUCT_DESC = "type_of_product_desc"
     PRODUCT_DESCRIPTION_ASC = "product_description_asc"
@@ -75,25 +75,47 @@ class CompanyProductSortBy(StrEnum):
 
 class CompanyProductMessage(StrEnum):
     """Success messages for Company Product operations."""
-    
+
     COMPANY_PRODUCT_CREATED = "Company product created successfully"
     COMPANY_PRODUCT_UPDATED = "Company product updated successfully"
     COMPANY_PRODUCT_STATUS_UPDATED = "Company product status updated successfully"
+    INVALID_SHEET = "The uploaded Excel file does not contain the required sheets."
+    COMPANY_PRODUCT_SHEET_EMPTY = "Company Products sheet is empty"
 
 
 class CompanyProductErrorMessage(StrEnum):
     """Error messages for Company Product operations."""
-    
+
     COMPANY_PRODUCT_NOT_FOUND = "Company product not found"
     COMPANY_PRODUCT_ALREADY_EXISTS = "Company product already exists"
     COMPANY_PRODUCT_VALIDATION_FAILED = "Company product validation failed"
-    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_LINK_FAILED = "Company product active substance link failed"
-    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_NOT_FOUND = "Company product active substance not found"
-    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_ALREADY_EXISTS = "Company product active substance already exists"
-    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_LINK_ALREADY_EXISTS = "Company product active substance link already exists"
-    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_UNLINK_FAILED = "Company product active substance unlink failed"
-    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_ALREADY_UNLINKED = "Company product active substance already unlinked"
-    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_NOT_LINKED = "Company product active substance not linked"
-    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_LINK_NOT_FOUND = "Company product active substance link not found"
-    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_UNLINK_NOT_FOUND = "Company product active substance unlink not found"
-    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_LINK_ALREADY_UNLINKED = "Company product active substance link already unlinked"
+    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_LINK_FAILED = (
+        "Company product active substance link failed"
+    )
+    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_NOT_FOUND = (
+        "Company product active substance not found"
+    )
+    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_ALREADY_EXISTS = (
+        "Company product active substance already exists"
+    )
+    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_LINK_ALREADY_EXISTS = (
+        "Company product active substance link already exists"
+    )
+    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_UNLINK_FAILED = (
+        "Company product active substance unlink failed"
+    )
+    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_ALREADY_UNLINKED = (
+        "Company product active substance already unlinked"
+    )
+    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_NOT_LINKED = (
+        "Company product active substance not linked"
+    )
+    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_LINK_NOT_FOUND = (
+        "Company product active substance link not found"
+    )
+    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_UNLINK_NOT_FOUND = (
+        "Company product active substance unlink not found"
+    )
+    COMPANY_PRODUCT_ACTIVE_SUBSTANCE_LINK_ALREADY_UNLINKED = (
+        "Company product active substance link already unlinked"
+    )

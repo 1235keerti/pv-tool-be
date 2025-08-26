@@ -11,8 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from apps.company_product.constants import ActiveSubstanceMessage, ActiveSubstanceSortBy
-from apps.company_product.exceptions import ActiveSubstanceNotFoundError, InvalidStrengthUnitError
-from apps.company_product.exceptions.active_substance import DuplicateCombinationError, SlugAlreadyExistsError
+from apps.company_product.exceptions import (
+    ActiveSubstanceNotFoundError,
+    InvalidStrengthUnitError,
+)
+from apps.company_product.exceptions.active_substance import (
+    DuplicateCombinationError,
+    SlugAlreadyExistsError,
+)
 from apps.company_product.models.active_substance import ActiveSubstance
 from apps.company_product.schemas.response import (
     ActiveSubstanceBaseResponse,
@@ -50,18 +56,16 @@ class ActiveSubstanceService:
             select(LookupValuesModel).where(
                 and_(
                     LookupValuesModel.id == strength_unit_id,
-                    LookupValuesModel.is_active == True
+                    LookupValuesModel.is_active,
                 )
             )
         )
         if not strength_unit:
             raise InvalidStrengthUnitError()
+        return strength_unit
 
     async def _check_duplicate_active_substance(
-        self,
-        ingredient_name: str,
-        term_id: str,
-        strength_value: str,
+        self, ingredient_name: str, term_id: str, strength_value: str
     ) -> None:
         """
         Check if an active substance with the same combination already exists.
@@ -79,10 +83,10 @@ class ActiveSubstanceService:
                 ActiveSubstance.ingredient_name == ingredient_name,
                 ActiveSubstance.term_id == term_id,
                 ActiveSubstance.strength_value == strength_value,
-                ActiveSubstance.is_active == True
+                ActiveSubstance.is_active,
             )
         )
-        
+
         existing = await self.session.scalar(query)
         if existing:
             raise DuplicateCombinationError()
@@ -92,6 +96,7 @@ class ActiveSubstanceService:
         ingredient_name: str,
         term_id: str,
         strength_value: str,
+        strength_unit_value: str,
     ) -> str:
         """
         Generate a unique slug for the active substance.
@@ -100,24 +105,25 @@ class ActiveSubstanceService:
             ingredient_name: The ingredient name
             term_id: The term ID
             strength_value: The strength value
-
+            strength_unit_value: The strength unit value
         Returns:
             A unique slug
         """
-        
+
         # Create base slug
         slug_parts = [
-            re.sub(r'[^a-zA-Z0-9]', '-', ingredient_name.lower()),
-            re.sub(r'[^a-zA-Z0-9]', '-', term_id.lower()),
-            re.sub(r'[^a-zA-Z0-9]', '-', strength_value.lower())
+            re.sub(r"[^a-zA-Z0-9]", "-", ingredient_name.lower()),
+            re.sub(r"[^a-zA-Z0-9]", "-", term_id.lower()),
+            re.sub(r"[^a-zA-Z0-9]", "-", strength_value.lower()),
+            re.sub(r"[^a-zA-Z0-9]", "-", strength_unit_value.lower()),
         ]
-        base_slug = '-'.join(slug_parts)
-        
+        base_slug = "-".join(slug_parts)
+
         query = select(ActiveSubstance).where(ActiveSubstance.slug == base_slug)
         existing = await self.session.scalar(query)
         if not existing:
             return base_slug
-        
+
         raise SlugAlreadyExistsError()
 
     async def create_active_substance(
@@ -127,7 +133,7 @@ class ActiveSubstanceService:
         term_version_date_number: str,
         strength_value: str,
         strength_unit_id: str,
-        user_id: str = None
+        user_id: str = None,
     ) -> ActiveSubstance:
         """
         Create a new active substance.
@@ -148,14 +154,19 @@ class ActiveSubstanceService:
             DuplicateCombinationError: If a duplicate active substance exists
         """
         # Validate strength unit
-        await self._validate_strength_unit(strength_unit_id)
-        
+        strength_unit = await self._validate_strength_unit(strength_unit_id)
+        strength_unit_value = strength_unit.name
+
         # Check for duplicates
-        await self._check_duplicate_active_substance(ingredient_name, term_id, strength_value)
-        
+        await self._check_duplicate_active_substance(
+            ingredient_name, term_id, strength_value
+        )
+
         # Generate slug
-        slug = await self._generate_unique_slug(ingredient_name, term_id, strength_value)
-        
+        slug = await self._generate_unique_slug(
+            ingredient_name, term_id, strength_value, strength_unit_value
+        )
+
         # Create active substance
         active_substance = ActiveSubstance(
             ingredient_name=ingredient_name,
@@ -165,16 +176,18 @@ class ActiveSubstanceService:
             strength_unit_id=strength_unit_id,
             slug=slug,
             created_by=user_id,
-            updated_by=user_id
+            updated_by=user_id,
         )
-        
+
         self.session.add(active_substance)
         await self.session.flush()
         await self.session.refresh(active_substance)
-        
+
         return active_substance
 
-    async def get_active_substance_by_id(self, active_substance_id: str) -> ActiveSubstanceBaseResponse:
+    async def get_active_substance_by_id(
+        self, active_substance_id: str
+    ) -> ActiveSubstanceBaseResponse:
         """
         Get an active substance by ID.
 
@@ -192,10 +205,10 @@ class ActiveSubstanceService:
             .options(selectinload(ActiveSubstance.strength_unit))
             .where(ActiveSubstance.id == active_substance_id)
         )
-        
+
         if not active_substance:
             raise ActiveSubstanceNotFoundError()
-        
+
         return ActiveSubstanceBaseResponse(
             id=active_substance.id,
             ingredient_name=active_substance.ingredient_name,
@@ -204,10 +217,10 @@ class ActiveSubstanceService:
             strength_value=active_substance.strength_value,
             strength_unit=ActiveSubstanceUnitResponse(
                 id=active_substance.strength_unit.id,
-                name=active_substance.strength_unit.name
+                name=active_substance.strength_unit.name,
             ),
             slug=active_substance.slug,
-            is_active=active_substance.is_active
+            is_active=active_substance.is_active,
         )
 
     async def get_active_substances(
@@ -239,20 +252,30 @@ class ActiveSubstanceService:
         query = select(ActiveSubstance).options(
             selectinload(ActiveSubstance.strength_unit)
         )
-        
+
         # Apply filters
         if is_active is not None:
             query = query.where(ActiveSubstance.is_active == is_active)
         if ingredient_name:
-            query = query.where(ActiveSubstance.ingredient_name.ilike(f"%{ingredient_name}%"))
+            query = query.where(
+                ActiveSubstance.ingredient_name.ilike(f"%{ingredient_name}%")
+            )
         if term_id:
             query = query.where(ActiveSubstance.term_id.ilike(f"%{term_id}%"))
         if term_version_date_number:
-            query = query.where(ActiveSubstance.term_version_date_number.ilike(f"%{term_version_date_number}%"))
+            query = query.where(
+                ActiveSubstance.term_version_date_number.ilike(
+                    f"%{term_version_date_number}%"
+                )
+            )
         if strength_value:
-            query = query.where(ActiveSubstance.strength_value.ilike(f"%{strength_value}%"))
+            query = query.where(
+                ActiveSubstance.strength_value.ilike(f"%{strength_value}%")
+            )
         if strength_unit_id:
-            query = query.where(ActiveSubstance.strength_unit_id.ilike(f"%{strength_unit_id}%"))
+            query = query.where(
+                ActiveSubstance.strength_unit_id.ilike(f"%{strength_unit_id}%")
+            )
 
         sort_options = {
             ActiveSubstanceSortBy.INGREDIENT_NAME_DESC: ActiveSubstance.ingredient_name.desc(),
@@ -269,7 +292,7 @@ class ActiveSubstanceService:
         query = query.order_by(sort_order)
 
         page = await paginate(self.session, query, params)
-        
+
         # Convert to response models
         response_items = []
         for item in page.items:
@@ -280,11 +303,10 @@ class ActiveSubstanceService:
                 term_version_date_number=item.term_version_date_number,
                 strength_value=item.strength_value,
                 strength_unit=ActiveSubstanceUnitResponse(
-                    id=item.strength_unit.id,
-                    name=item.strength_unit.name
+                    id=item.strength_unit.id, name=item.strength_unit.name
                 ),
                 slug=item.slug,
-                is_active=item.is_active
+                is_active=item.is_active,
             )
             response_items.append(response_item)
 
@@ -300,7 +322,7 @@ class ActiveSubstanceService:
         term_version_date_number: Optional[str] = None,
         strength_value: Optional[str] = None,
         strength_unit_id: Optional[str] = None,
-        user_id: str = None
+        user_id: str = None,
     ) -> ActiveSubstance:
         """
         Update an active substance.
@@ -329,21 +351,22 @@ class ActiveSubstanceService:
         )
         if not active_substance:
             raise ActiveSubstanceNotFoundError()
-        
+
         # Validate strength unit if being updated
         if strength_unit_id:
-            await self._validate_strength_unit(strength_unit_id)
-        
+            strength_unit = await self._validate_strength_unit(strength_unit_id)
+            strength_unit_value = strength_unit.name
+
         # Check for duplicates if any of the unique fields are being updated
         if any([ingredient_name, term_id, strength_value]):
             new_ingredient_name = ingredient_name or active_substance.ingredient_name
             new_term_id = term_id or active_substance.term_id
             new_strength_value = strength_value or active_substance.strength_value
-            
+
             await self._check_duplicate_active_substance(
                 new_ingredient_name, new_term_id, new_strength_value
             )
-        
+
         # Update fields
         if ingredient_name is not None:
             active_substance.ingredient_name = ingredient_name
@@ -355,26 +378,25 @@ class ActiveSubstanceService:
             active_substance.strength_value = strength_value
         if strength_unit_id is not None:
             active_substance.strength_unit_id = strength_unit_id
-        
+
         # Regenerate slug if any of the slug components changed
         if any([ingredient_name, term_id, strength_value]):
             active_substance.slug = await self._generate_unique_slug(
                 active_substance.ingredient_name,
                 active_substance.term_id,
                 active_substance.strength_value,
+                strength_unit_value,
             )
-        
+
         active_substance.updated_by = user_id
-        
+
         await self.session.flush()
         await self.session.refresh(active_substance)
-        
+
         return active_substance
 
     async def update_active_substance_status(
-        self,
-        active_substance_id: str,
-        user_id: str = None
+        self, active_substance_id: str, user_id: str = None
     ) -> ActiveSubstanceStatusResponse:
         """
         Update the active status of an active substance.
@@ -396,19 +418,19 @@ class ActiveSubstanceService:
         )
         if not active_substance:
             raise ActiveSubstanceNotFoundError()
-        
+
         if active_substance.is_active:
             active_substance.is_active = False
         else:
             active_substance.is_active = True
 
         active_substance.updated_by = user_id
-        
+
         await self.session.flush()
         await self.session.refresh(active_substance)
-        
+
         return ActiveSubstanceStatusResponse(
             id=active_substance.id,
             is_active=active_substance.is_active,
-            message=ActiveSubstanceMessage.ACTIVE_SUBSTANCE_STATUS_UPDATED
+            message=ActiveSubstanceMessage.ACTIVE_SUBSTANCE_STATUS_UPDATED,
         )

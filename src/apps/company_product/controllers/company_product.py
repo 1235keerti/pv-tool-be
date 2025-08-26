@@ -151,7 +151,9 @@ async def import_company_products_excel(
     Raises:
         Various validation errors if import fails
     """
-    result = await service.import_from_excel(file=file, user_id=user.get("user").id)
+    result = await service.import_from_excel(
+        file=file, user_id=user.get("user").id, client_id=user.get("client_id")
+    )
 
     # Create audit trail for bulk import
     try:
