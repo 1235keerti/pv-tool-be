@@ -142,7 +142,6 @@ async def get_public_clients(
 )
 async def get_client(
     service: Annotated[ClientService, Depends()],
-    user: Annotated[tuple[Users, str], Depends(current_user)],
     client_id: str = Path(..., description="Client ID"),
 ) -> BaseResponse[ClientResponse]:
     """
