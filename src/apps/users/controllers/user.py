@@ -108,8 +108,8 @@ async def get_all_users(
     user: Annotated[tuple[Users, str], Depends(current_user)],
     user_ids: Annotated[list[str] | None, Query()] = None,
     search: Annotated[str | None, Query()] = None,
-    role: Annotated[str | None, Query()] = None,
-    client: Annotated[str | None, Query()] = None,
+    role_id: Annotated[str | None, Query()] = None,
+    client_search_id: Annotated[str | None, Query()] = None,
     is_active: Annotated[bool | None, Query()] = None,
     sortby: Annotated[UserSortBy | None, Query()] = None,
 ) -> BaseResponse[Page[ListUserResponse]]:
@@ -123,7 +123,7 @@ async def get_all_users(
       - username (str | None): Optional filter by username.
       - email (str | None): Optional filter by email address.
       - phone (str | None): Optional filter by phone number.
-      - role (str | None): Optional filter by user role.
+      - role_id (str | None): Optional filter by user role.
       - type_name (str | None): Optional filter by user type.
       - sub_type (str | None): Optional filter by user sub_type.
       - is_active (bool | None): Optional filter by active status.
@@ -145,8 +145,8 @@ async def get_all_users(
             user=user.get("user").id,
             user_ids=user_ids,
             search=search,
-            role_slug=role,
-            client_slug=client,
+            role_id=role_id,
+            client_search_id=client_search_id,
             is_active=is_active,
             sortby=sortby,
         )
@@ -199,8 +199,8 @@ async def export_users(
     user: Annotated[tuple[Users, str], Depends(current_user)],
     user_ids: Annotated[list[str] | None, Query()] = None,
     search: Annotated[str | None, Query()] = None,
-    role: Annotated[str | None, Query()] = None,
-    client: Annotated[str | None, Query()] = None,
+    role_id: Annotated[str | None, Query()] = None,
+    client_search_id: Annotated[str | None, Query()] = None,
     is_active: Annotated[bool | None, Query()] = None,
     sortby: Annotated[UserSortBy | None, Query()] = None,
 ) -> StreamingResponse:
@@ -213,7 +213,7 @@ async def export_users(
     Args:
         user_ids: Filter by user IDs
         search: Filter by search query
-        role: Filter by role
+        role_id: Filter by role
         client: Filter by client
         is_active: Filter by active status
         sortby: Sort by field and direction
@@ -229,8 +229,8 @@ async def export_users(
     pdf_bytes = await service.export_users(
         user_ids=user_ids,
         search=search,
-        role=role,
-        client=client,
+        role_id=role_id,
+        client_search_id=client_search_id,
         is_active=is_active,
         sortby=sortby,
     )

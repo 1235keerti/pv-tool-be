@@ -212,8 +212,8 @@ class UserService:
         params: Params | None = None,
         user_ids: list[str] | None = None,
         search: str | None = None,
-        role_slug: str | None = None,
-        client_slug: str | None = None,
+        role_id: str | None = None,
+        client_search_id: str | None = None,
         sortby: UserSortBy | None = None,
         is_active: bool | None = None,
     ):
@@ -224,8 +224,8 @@ class UserService:
           - params (Params | None): Optional pagination parameters.
           - user_ids (list[str] | None): Optional list of user IDs to filter.
           - search (str | None): Optional filter by email address or phone number.
-          - role_slug (str | None): Optional filter by user role.
-          - client_slug (str | None): Optional filter by client.
+          - role_id (str | None): Optional filter by user role.
+          - client_search_id (str | None): Optional filter by client.
           - sortby (UserSortBy | None): Optional sorting field and direction.
           - is_active (bool | None): Optional filter by active status.
 
@@ -272,18 +272,18 @@ class UserService:
                 )
             )
 
-        if role_slug:
+        if role_id:
             query = (
                 query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
                 .join(Roles, UserRoleLink.role_id == Roles.id)
-                .where(Roles.slug.ilike(f"%{role_slug}%"))
+                .where(Roles.id == role_id)
             )
 
-        if client_slug:
+        if client_search_id:
             query = (
                 query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
                 .join(Clients, UserRoleLink.client_id == Clients.id)
-                .where(Clients.slug.ilike(f"%{client_slug}%"))
+                .where(Clients.id == client_search_id)
             )
 
         if is_active is not None:
@@ -556,8 +556,8 @@ class UserService:
         user: str,
         user_ids: list[str] | None = None,
         search: str | None = None,
-        role_slug: str | None = None,
-        client_slug: str | None = None,
+        role_id: str | None = None,
+        client_search_id: str | None = None,
         sortby: UserSortBy | None = None,
         is_active: bool | None = None,
     ) -> Page[ListUserResponse]:
@@ -569,7 +569,7 @@ class UserService:
           - param (Params): Pagination parameters including page number and size.
           - user_ids (list[str] | None): Optional list of user IDs to filter.
           - search (str | None): Optional filter by email address or phone number.
-          - role_slug (str | None): Optional filter by user role.
+          - role_id (str | None): Optional filter by user role.
           - is_active (bool | None): Optional filter by active status.
           - sortby (UserSortBy | None): Optional sorting field and direction.
 
@@ -584,8 +584,8 @@ class UserService:
             params=page_param,
             user_ids=user_ids,
             search=search,
-            role_slug=role_slug,
-            client_slug=client_slug,
+            role_id=role_id,
+            client_search_id=client_search_id,
             sortby=sortby,
             is_active=is_active,
         )
@@ -1059,8 +1059,8 @@ class UserService:
         self,
         user_ids: list[str] | None = None,
         search: str | None = None,
-        role: str | None = None,
-        client: str | None = None,
+        role_id: str | None = None,
+        client_search_id: str | None = None,
         is_active: bool | None = None,
         sortby: UserSortBy | None = None,
     ) -> bytes:
@@ -1083,8 +1083,8 @@ class UserService:
         users = await self.fetch_users(
             user_ids=user_ids,
             search=search,
-            role_slug=role,
-            client_slug=client,
+            role_id=role_id,
+            client_search_id=client_search_id,
             is_active=is_active,
             sortby=sortby,
         )
