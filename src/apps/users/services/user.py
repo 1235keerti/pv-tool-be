@@ -1264,13 +1264,27 @@ class UserService:
         if token:
             user_id = token.get("id")
             client_slug = token.get("client_id")
-            user = await self.session.scalar(
+            stmt = (
                 select(Users)
+                .join(UserRoleLink, UserRoleLink.user_id == Users.id)
+                .join(Clients, Clients.id == UserRoleLink.client_id)
                 .options(load_only(Users.id, Users.is_active))
-                .where(Users.id == user_id)
+                .where(
+                    and_(
+                        Users.id == user_id,
+                        Users.is_active.is_(True),
+                        Users.deleted_at.is_(None),
+                        Clients.id == client_slug,  # match by slug
+                        Clients.is_active.is_(True),  # only active clients
+                        Clients.deleted_at.is_(
+                            None
+                        ),  # if you soft-delete via TimeStampMixin
+                    )
+                )
             )
+            user = await self.session.scalar(stmt)
 
-            if not user or not user.is_active:
+            if not user:
                 raise UnauthorizedError(message=UNAUTHORIZED)
 
             access_token = access.encode(
