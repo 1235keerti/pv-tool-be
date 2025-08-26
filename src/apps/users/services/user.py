@@ -16,7 +16,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 from starlette.responses import JSONResponse, RedirectResponse, StreamingResponse
@@ -102,26 +102,36 @@ class MicrosoftSSOService:
             if not email:
                 raise EmailNotFoundError
             logger.info(f"Email: {email}")
-            user = await self.session.scalar(
+            stmt = (
                 select(Users)
-                .options(selectinload(Users.roles))
-                .join(UserRoleLink, Users.id == UserRoleLink.user_id)
+                .join(UserRoleLink, UserRoleLink.user_id == Users.id)
+                .join(Clients, Clients.id == UserRoleLink.client_id)
+                .options(
+                    selectinload(Users.roles),
+                    selectinload(Users.clients),
+                    load_only(Users.id, Users.email, Users.is_active),
+                )
                 .where(
                     and_(
-                        Users.email == email,
+                        func.lower(Users.email) == email.lower(),
+                        Users.is_active.is_(True),
                         Users.deleted_at.is_(None),
-                        UserRoleLink.client_id == client_slug,
+                        Clients.id == client_slug,  # match by slug
+                        Clients.is_active.is_(True),  # only active clients
+                        Clients.deleted_at.is_(
+                            None
+                        ),  # if you soft-delete via TimeStampMixin
                     )
                 )
             )
-            logger.info(f"User: {user}")
+            user = await self.session.scalar(stmt)
             if not user:
                 logger.info(f"User not found, {email}")
                 await log_login_activity(
                     self.session,
                     LoginActivityCreate(
                         user_id=None,
-                        client_id=client_slug,
+                        client_id=None,
                         status=LoginActivityStatus.FAILED,
                         activity="System Login",
                         reason=f"Failed to login, user not found: {email}",
@@ -131,7 +141,9 @@ class MicrosoftSSOService:
                 return RedirectResponse(
                     url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=User not found"
                 )
-
+            logger.info(
+                f"User: {user.id} and Email: {user.email} and Is Active: {user.is_active}"
+            )
             if user.is_active is False:
                 logger.info(f"User is not active, {email}")
                 await log_login_activity(
