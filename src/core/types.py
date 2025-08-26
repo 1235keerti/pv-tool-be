@@ -93,3 +93,22 @@ class LoginActivityStatus(StrEnum):
     FAILED = "FAILED"
     LOGOUT = "LOGOUT"
     LOGOUT_FAILED = "LOGOUT_FAILED"
+
+
+class DocumentType(StrEnum):
+    """Enum class of Document type"""
+
+    CIOMS = "CIOMS"
+    LFTA = "LFTA"
+    YELLOW_CARD = "YELLOW_CARD"
+    MEDWATCH = "MEDWATCH"
+    IRMS = "IRMS"
+    AER = "AER"
+    OTHER = "OTHER"
+
+
+class IntakeBy(StrEnum):
+    """Enum class of Intake by"""
+
+    USER = "USER"
+    SYSTEM = "SYSTEM"

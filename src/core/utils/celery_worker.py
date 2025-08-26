@@ -1,20 +1,24 @@
 import asyncio
 import traceback
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Optional
 
 import sentry_sdk
 from celery import Celery
+from fastapi import UploadFile
 from sentry_sdk.integrations.celery import CeleryIntegration
 from sentry_sdk.integrations.redis import RedisIntegration
 from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 from ulid import ULID
 
+from apps.ai_extraction.services.audit_logger import AuditLogger
 from apps.document_intake.models.document_intake import (
     DocumentIntakeHistory,
     DocumentIntakeSource,
     DocumentIntakeStatus,
 )
+from apps.document_intake.services.document_intake_service import DocumentIntakeService
 from apps.media.constants import MediaType
 from apps.media.models.media import Media
 from config import settings
@@ -26,7 +30,7 @@ from core.common_helpers import (
 )
 from core.db import async_session, redis
 from core.exceptions import CustomException
-from core.types import FrequencyType, Providers
+from core.types import FrequencyType, IntakeBy, Providers
 from core.utils.email_utils import fetch_email_outlook
 
 celery_app = Celery(
@@ -130,7 +134,7 @@ async def create_document_intake_entry(
     media_id: Optional[str] = None,
     status: DocumentIntakeStatus = DocumentIntakeStatus.PENDING,
     error_message: Optional[str] = None,
-) -> str:
+) -> tuple[str, str]:
     """Create a new document intake entry.
 
     Args:
@@ -140,14 +144,14 @@ async def create_document_intake_entry(
         error_message: Optional error message if status is FAILED
 
     Returns:
-        str: Created request ID
+        tuple[str, str]: A tuple containing the request_id and the intake_id
     """
     async with async_session() as session:
         async with session.begin():
             request_id = str(ULID())
             doc_intake = DocumentIntakeHistory(
                 status=status,
-                source=DocumentIntakeSource.SYSTEM_UPLOAD,
+                source=DocumentIntakeSource.EMAIL,
                 email_body=email_body,
                 media_id=media_id,
                 doc_type_id="01K1AGGAEZAC16072DAMTBSXF2",
@@ -155,87 +159,174 @@ async def create_document_intake_entry(
                 error_message=(
                     error_message if status == DocumentIntakeStatus.FAILED else None
                 ),
+                intake_by=IntakeBy.SYSTEM,
             )
             session.add(doc_intake)
             await session.flush()
-            return request_id
+            return request_id, doc_intake.id
 
 
 @celery_app.task(name="core.utils.celery_worker.process_email_content")
 def process_email_content(
     email_body: str, attachment_data: Optional[dict] = None
 ) -> dict:
-    """Process email content and create necessary entries.
-
-    Args:
-        email_body: The email body content
-        attachment_data: Optional dictionary containing attachment info:
-            - file_name: Name of the attachment
-            - file_path: Path where attachment is stored
-            - file_size: Size of the attachment in bytes
-
-    Returns:
-        dict: Processing result containing:
-            - request_id: The document intake request ID
-            - media_id: The media entry ID (if attachment was processed)
-            - status: Processing status
-    """
+    """Process email content and create necessary entries."""
     try:
         loop = get_or_create_event_loop()
 
         # If we have attachment data, create media entry first
         if attachment_data:
-            print(f"Processing attachment: {attachment_data['file_name']}")
+            print(
+                f"[EMAIL PROCESSING] Processing attachment: {attachment_data['file_name']}"
+            )
 
-            file_name = f"{str(ULID())}.pdf"
+            # Generate unique filename
+            unique_id = str(ULID())
+            file_name = f"{unique_id}.pdf"
 
+            # Create directory for storing files if it doesn't exist
+            storage_dir = Path("/tmp/document_intake")
+            storage_dir.mkdir(parents=True, exist_ok=True)
+
+            # Save file locally
+            file_path = storage_dir / file_name
             try:
+                # Get file content from attachment_data
+                file_content = attachment_data.get("file_content")
+                if not file_content:
+                    raise ValueError("No file content provided in attachment_data")
+
+                # Save the file content
+                print(f"[EMAIL PROCESSING] Saving file to: {file_path}")
+                with open(file_path, "wb") as f:
+                    f.write(file_content)
+
+                print(f"[EMAIL PROCESSING] File saved successfully at: {file_path}")
+
                 # Create media entry with file content
                 media_entry = loop.run_until_complete(
                     create_media_entry(
                         file_name=file_name,
-                        file_path=file_name,
+                        file_path=str(file_path),
                         file_type=MediaType.DOCUMENT,
                     )
                 )
-                print(f"Created media entry with ID: {media_entry.id}")
+                print(
+                    f"[EMAIL PROCESSING] Created media entry with ID: {media_entry.id}"
+                )
 
                 # Create document intake entry with media reference
-                request_id = loop.run_until_complete(
+                request_id, intake_id = loop.run_until_complete(
                     create_document_intake_entry(
                         email_body=email_body, media_id=media_entry.id
                     )
                 )
+                print(
+                    f"[REQUEST: {request_id}] Created document intake entry with ID: {intake_id}"
+                )
 
-                # TODO: Add audit log for successful media and intake creation
-                # Audit log should include:
-                # - Action type: EMAIL_ATTACHMENT_PROCESSING
-                # - Status: SUCCESS
-                # - Media ID: media_entry.id
-                # - Request ID: request_id
-                # - File name: file_name
-                # - Timestamp: datetime.now(UTC)
+                # Process the document for extraction
+                async def process_doc():
+                    """Process the document for extraction"""
+                    async with async_session() as session:
+                        async with session.begin():
+                            # Initialize services
+                            doc_service = DocumentIntakeService(session=session)
+                            audit_logger = AuditLogger(session=session)
+
+                            try:
+                                print(
+                                    f"[REQUEST: {request_id}] Starting document processing"
+                                )
+                                # Create UploadFile object from the saved file
+                                upload_file = UploadFile(
+                                    filename=attachment_data["file_name"],
+                                    file=open(file_path, "rb"),
+                                    size=file_path.stat().st_size,
+                                )
+
+                                # Process document with CIOMS as default doc type
+                                result = await doc_service.process_document(
+                                    file=upload_file,
+                                    doc_type="CIOMS",
+                                    request_id=request_id,
+                                    audit_logger=audit_logger,
+                                    do_intake_entry=False,
+                                    intake_id=intake_id,
+                                )
+
+                                # Log the extraction output
+                                print(
+                                    f"\n[REQUEST: {request_id}] Document Extraction Results:"
+                                )
+                                print("=" * 50)
+                                print(f"Request ID: {result.request_id}")
+                                print(f"Status: {result.status}")
+                                if result.data:
+                                    print("Extracted Data:")
+                                    print(result.data)
+                                if result.error_message:
+                                    print(f"Error: {result.error_message}")
+                                print("=" * 50)
+                                print(
+                                    f"[REQUEST: {request_id}] Document processing completed"
+                                )
+
+                                return result
+                            except Exception as file_error:
+                                print(
+                                    f"[REQUEST: {request_id}] Error processing file: {str(file_error)}"
+                                )
+                                print(
+                                    f"[REQUEST: {request_id}] File path attempted: {file_path}"
+                                )
+                                print(str(traceback.format_exc()))
+                                raise
+                            finally:
+                                # Clean up the temporary file
+                                try:
+                                    if file_path.exists():
+                                        file_path.unlink()
+                                        print(
+                                            f"[REQUEST: {request_id}] Cleaned up temporary file: {file_path}"
+                                        )
+                                except Exception as cleanup_error:
+                                    print(
+                                        f"[REQUEST: {request_id}] Error cleaning up temporary file: {cleanup_error}"
+                                    )
+
+                # Run document processing
+                extraction_result = loop.run_until_complete(process_doc())
 
                 return {
                     "request_id": request_id,
+                    "intake_id": intake_id,
                     "media_id": media_entry.id,
                     "status": "success",
+                    "extraction_status": extraction_result.status,
+                    "extraction_data": extraction_result.data,
                     "timestamp": datetime.now(UTC).isoformat(),
                 }
-            except Exception as e:
-                print(f"Error in media/intake creation: {str(e)}")
 
-                # TODO: Add audit log for failed media/intake creation
-                # Audit log should include:
-                # - Action type: EMAIL_ATTACHMENT_PROCESSING
-                # - Status: FAILED
-                # - Error message: str(e)
-                # - File name: file_name
-                # - Timestamp: datetime.now(UTC)
+            except Exception as e:
+                print(f"[EMAIL PROCESSING] Error in media/intake creation: {str(e)}")
+                print(str(traceback.format_exc()))
+
+                # Clean up the temporary file if it exists
+                try:
+                    if file_path.exists():
+                        file_path.unlink()
+                        print(
+                            f"[EMAIL PROCESSING] Cleaned up temporary file after error: {file_path}"
+                        )
+                except Exception as cleanup_error:
+                    print(
+                        f"[EMAIL PROCESSING] Error cleaning up temporary file: {cleanup_error}"
+                    )
 
                 # Create document intake entry with failed status
                 try:
-                    request_id = loop.run_until_complete(
+                    request_id, intake_id = loop.run_until_complete(
                         create_document_intake_entry(
                             email_body=email_body,
                             media_id=None,
@@ -243,45 +334,46 @@ def process_email_content(
                             error_message=str(e),
                         )
                     )
+                    print(
+                        f"[REQUEST: {request_id}] Created failed intake entry with ID: {intake_id}"
+                    )
                 except Exception as inner_e:
-                    print(f"Error creating failed intake entry: {str(inner_e)}")
+                    print(
+                        f"[EMAIL PROCESSING] Error creating failed intake entry: {str(inner_e)}"
+                    )
 
-                raise  # Re-raise the original exception
+                return {
+                    "status": "error",
+                    "error": str(e),
+                    "intake_id": intake_id if "intake_id" in locals() else None,
+                    "timestamp": datetime.now(UTC).isoformat(),
+                }
 
         else:
             # Create document intake entry without media reference
-            print("Processing email without attachment")
+            print("[EMAIL PROCESSING] Processing email without attachment")
             try:
-                request_id = loop.run_until_complete(
+                request_id, intake_id = loop.run_until_complete(
                     create_document_intake_entry(email_body=email_body, media_id=None)
                 )
-
-                # TODO: Add audit log for successful intake creation (no attachment)
-                # Audit log should include:
-                # - Action type: EMAIL_PROCESSING
-                # - Status: SUCCESS
-                # - Request ID: request_id
-                # - Timestamp: datetime.now(UTC)
+                print(
+                    f"[REQUEST: {request_id}] Created intake entry without attachment, ID: {intake_id}"
+                )
 
                 return {
                     "request_id": request_id,
+                    "intake_id": intake_id,
                     "media_id": None,
                     "status": "success",
                     "timestamp": datetime.now(UTC).isoformat(),
                 }
             except Exception as e:
-                print(f"Error in intake creation: {str(e)}")
-
-                # TODO: Add audit log for failed intake creation (no attachment)
-                # Audit log should include:
-                # - Action type: EMAIL_PROCESSING
-                # - Status: FAILED
-                # - Error message: str(e)
-                # - Timestamp: datetime.now(UTC)
+                print(f"[EMAIL PROCESSING] Error in intake creation: {str(e)}")
+                print(str(traceback.format_exc()))
 
                 # Create document intake entry with failed status
                 try:
-                    request_id = loop.run_until_complete(
+                    request_id, intake_id = loop.run_until_complete(
                         create_document_intake_entry(
                             email_body=email_body,
                             media_id=None,
@@ -289,13 +381,24 @@ def process_email_content(
                             error_message=str(e),
                         )
                     )
+                    print(
+                        f"[REQUEST: {request_id}] Created failed intake entry with ID: {intake_id}"
+                    )
                 except Exception as inner_e:
-                    print(f"Error creating failed intake entry: {str(inner_e)}")
+                    print(
+                        f"[EMAIL PROCESSING] Error creating failed intake entry: {str(inner_e)}"
+                    )
 
-                raise  # Re-raise the original exception
+                return {
+                    "status": "error",
+                    "error": str(e),
+                    "intake_id": intake_id if "intake_id" in locals() else None,
+                    "timestamp": datetime.now(UTC).isoformat(),
+                }
 
     except Exception as e:
-        print(f"Error processing email content: {str(e)}")
+        print(f"[EMAIL PROCESSING] Error processing email content: {str(e)}")
+        print(str(traceback.format_exc()))
         return {
             "status": "error",
             "error": str(e),
@@ -365,7 +468,7 @@ def pooling_mail_box(
             print(f"Total Emails Fetched: {len(list_of_items)}")
             print("=" * 50 + "\n")
 
-            # Print detailed information for each email
+            # Process each email
             for idx, email in enumerate(list_of_items, 1):
                 print(f"\nEmail #{idx}:")
                 print("-" * 30)
@@ -396,19 +499,25 @@ def pooling_mail_box(
                             "file_name": fname,
                             "file_path": fname,
                             "file_size": file_size,
+                            "file_content": email["attachment"][idx].get(
+                                "content", None
+                            ),
                         }
 
-                        task_result = process_email_content.delay(
-                            email_body=email.get("body", ""),
-                            attachment_data=attachment_data,
+                        # Process email content in a separate task
+                        task_result = process_email_content.apply_async(
+                            kwargs={
+                                "email_body": email.get("body", ""),
+                                "attachment_data": attachment_data,
+                            }
                         )
                         print(f"Created processing task with ID: {task_result.id}")
 
                 else:
                     print("\nNo attachments found. Creating single processing task...")
                     # Create a task for processing email without attachment
-                    task_result = process_email_content.delay(
-                        email_body=email.get("body", "")
+                    task_result = process_email_content.apply_async(
+                        kwargs={"email_body": email.get("body", "")}
                     )
                     print(f"Created processing task with ID: {task_result.id}")
 
@@ -478,3 +587,19 @@ def pooling_mail_box(
     except Exception as e:
         capture_exception(e)
         print(str(traceback.format_exc()))
+
+        # Even if there's an error, try to schedule the next run
+        if frequency:
+            try:
+                task_id = str(ULID())
+                eta = datetime.now(UTC).replace(tzinfo=None) + timedelta(
+                    seconds=30
+                )  # Default to 30 seconds on error
+                print(f"Scheduling next execution after error at: {eta}")
+                self.apply_async(
+                    eta=eta,
+                    task_id=task_id,
+                    args=[mail_box_config_id, frequency, additional_filter],
+                )
+            except Exception as schedule_error:
+                print(f"Error scheduling next execution: {str(schedule_error)}")

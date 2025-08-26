@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import List, Optional
 
 from pydantic import Field, field_validator
@@ -9,7 +10,26 @@ from apps.case.exceptions import (
     MultipleSequenceTypesError,
 )
 from apps.case.types.component_types import ComponentType
+from apps.document_intake.models.document_intake import (
+    DocumentIntakeSource,
+    DocumentIntakeStatus,
+)
+from core.types import DocumentType
 from core.utils import CamelCaseModel
+
+
+class CaseIntakeHistoryFilter(CamelCaseModel):
+    """Filter parameters for case intake history listing."""
+
+    processing_id: Optional[str] = None
+    source: Optional[DocumentIntakeSource] = None
+    intake_by: Optional[str] = None
+    date_of_intake_from: Optional[datetime] = None
+    date_of_intake_to: Optional[datetime] = None
+    code: Optional[DocumentType] = None
+    status: Optional[DocumentIntakeStatus] = None
+    page: int = 1
+    page_size: int = 10
 
 
 class CaseNumberComponentCreate(CamelCaseModel):
