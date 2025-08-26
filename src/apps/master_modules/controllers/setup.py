@@ -18,7 +18,8 @@ from apps.master_modules.schemas.response import (
     NFListLookupValueResponse,
 )
 from apps.master_modules.services.setup import SetupService
-from apps.users.utils import permission_required
+from apps.users.models.user import Users
+from apps.users.utils import current_user, permission_required
 from core.utils.pagination import PaginatedResponse, PaginationParams
 from core.utils.schema import BaseResponse, SuccessResponse
 
@@ -331,6 +332,7 @@ async def update_nflist_lookup_value(
 async def get_lookup_values_by_slugs(
     body: Annotated[LookupValuesBySlugsRequest, Body(..., description="Request body")],
     service: Annotated[SetupService, Depends()],
+    user: Annotated[tuple[Users, str], Depends(current_user)],
 ) -> BaseResponse[dict[str, list[dict]]]:
     """Get lookup values by slugs."""
     return BaseResponse(
