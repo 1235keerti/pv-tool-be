@@ -7,7 +7,6 @@ from core.db import Base
 from core.utils.mixins import TimeStampMixin, ULIDPrimaryKeyMixin, UserMixin
 
 if TYPE_CHECKING:
-    from apps.company_product.models.company_product import CompanyProduct
     from apps.company_product.models.active_substance import ActiveSubstance
 
 

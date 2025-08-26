@@ -3,20 +3,29 @@
 import logging
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Body, Depends, File, Path, Query, Request, status, UploadFile
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    File,
+    Path,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi_pagination import Page, Params
 
+from apps.company_product.constants import CompanyProductMessage, CompanyProductSortBy
 from apps.company_product.schemas.request import (
     CreateCompanyProductRequest,
     UpdateCompanyProductRequest,
-    ExcelImportRequest,
 )
 from apps.company_product.schemas.response import (
-    CompanyProductStatusResponse,
     CompanyProductBaseResponse,
+    CompanyProductStatusResponse,
 )
 from apps.company_product.services.company_product import CompanyProductService
-from apps.company_product.constants import CompanyProductMessage, CompanyProductSortBy
 from apps.system_audit_trial.constants import AuditLogModule
 from apps.system_audit_trial.services import SystemAuditTrialService
 from apps.users.utils import current_user, permission_required
@@ -80,7 +89,8 @@ async def create_company_product(
         marketing_status=body.marketing_status,
         approval_type_id=body.approval_type_id,
         active_substance_ids=body.active_substance_ids,
-        user_id=user.get("user").id
+        user_id=user.get("user").id,
+        client_id=user.get("client_id"),
     )
 
     # Create audit trail
@@ -96,9 +106,11 @@ async def create_company_product(
             record_name=f"{result.slug}",
         )
     except Exception as e:
-        logger.error(f"Failed to create audit trail for company product creation: {str(e)}")
+        logger.error(
+            f"Failed to create audit trail for company product creation: {str(e)}"
+        )
 
-    return BaseResponse(data={'message': CompanyProductMessage.COMPANY_PRODUCT_CREATED})
+    return BaseResponse(data={"message": CompanyProductMessage.COMPANY_PRODUCT_CREATED})
 
 
 @router.post(
@@ -112,32 +124,35 @@ async def create_company_product(
 )
 async def import_company_products_excel(
     request: Request,
-    file: Annotated[UploadFile, File(description="Excel file with company products and active substances")],
+    file: Annotated[
+        UploadFile,
+        File(description="Excel file with company products and active substances"),
+    ],
     service: Annotated[CompanyProductService, Depends()],
     user: Annotated[tuple[dict, str], Depends(current_user)],
     audit_service: Annotated[SystemAuditTrialService, Depends()],
 ) -> BaseResponse:
     """
     Import company products and active substances from an Excel file.
-    
+
     The Excel file should contain two sheets:
     1. "Company Products" - with company product data
     2. "Active Substances" - with active substance data and mapping
-    
+
     Args:
         file: Excel file containing the data
         service: CompanyProductService instance
         user: Current user
         audit_service: SystemAuditTrialService instance
-        
+
     Returns:
         Success message with import summary
-        
+
     Raises:
         Various validation errors if import fails
     """
     result = await service.import_from_excel(file=file, user_id=user.get("user").id)
-    
+
     # Create audit trail for bulk import
     try:
         await audit_service.create_audit_trail(
@@ -152,8 +167,10 @@ async def import_company_products_excel(
         )
     except Exception as e:
         logger.error(f"Failed to create audit trail for Excel import: {str(e)}")
-    
-    return BaseResponse(data={'message': 'Excel import completed successfully', 'summary': result})
+
+    return BaseResponse(
+        data={"message": "Excel import completed successfully", "summary": result}
+    )
 
 
 @router.get(
@@ -167,15 +184,34 @@ async def import_company_products_excel(
 )
 async def get_company_products(
     params: Annotated[Params, Depends()],
-    is_active: Annotated[Optional[bool], Query(description="Filter by active status")] = None,
-    type_of_product: Annotated[Optional[str], Query(description="Filter by product type")] = None,
-    product_description: Annotated[Optional[str], Query(description="Filter by product description")] = None,
-    authorisation_no: Annotated[Optional[str], Query(description="Filter by authorisation number")] = None,
-    country_of_authorisation_id: Annotated[Optional[str], Query(description="Filter by country of authorisation")] = None,
-    form_of_admin_id: Annotated[Optional[str], Query(description="Filter by form of admin")] = None,
-    route_of_administration_id: Annotated[Optional[str], Query(description="Filter by route of administration")] = None,
-    approval_type_id: Annotated[Optional[str], Query(description="Filter by approval type")] = None,
-    order_by: Annotated[Optional[CompanyProductSortBy], Query(description="Order by field")] = None,
+    user: Annotated[tuple[dict, str], Depends(current_user)],
+    is_active: Annotated[
+        Optional[bool], Query(description="Filter by active status")
+    ] = None,
+    type_of_product: Annotated[
+        Optional[str], Query(description="Filter by product type")
+    ] = None,
+    product_description: Annotated[
+        Optional[str], Query(description="Filter by product description")
+    ] = None,
+    authorisation_no: Annotated[
+        Optional[str], Query(description="Filter by authorisation number")
+    ] = None,
+    country_of_authorisation_id: Annotated[
+        Optional[str], Query(description="Filter by country of authorisation")
+    ] = None,
+    form_of_admin_id: Annotated[
+        Optional[str], Query(description="Filter by form of admin")
+    ] = None,
+    route_of_administration_id: Annotated[
+        Optional[str], Query(description="Filter by route of administration")
+    ] = None,
+    approval_type_id: Annotated[
+        Optional[str], Query(description="Filter by approval type")
+    ] = None,
+    order_by: Annotated[
+        Optional[CompanyProductSortBy], Query(description="Order by field")
+    ] = None,
     service: Annotated[CompanyProductService, Depends()] = None,
 ) -> BaseResponse[Page[CompanyProductBaseResponse]]:
     """
@@ -209,6 +245,7 @@ async def get_company_products(
             route_of_administration_id=route_of_administration_id,
             approval_type_id=approval_type_id,
             order_by=order_by,
+            client_id=user.get("client_id"),
         )
 
         return BaseResponse(data=result)
@@ -229,6 +266,7 @@ async def get_company_products(
 )
 async def get_company_product_by_id(
     company_product_id: Annotated[str, Path(description="The company product's ID")],
+    user: Annotated[tuple[dict, str], Depends(current_user)],
     service: Annotated[CompanyProductService, Depends()] = None,
 ) -> BaseResponse[CompanyProductBaseResponse]:
     """
@@ -244,7 +282,9 @@ async def get_company_product_by_id(
     Raises:
         CompanyProductNotFoundError: If the company product is not found
     """
-    result = await service.get_company_product_by_id(company_product_id)
+    result = await service.get_company_product_by_id(
+        company_product_id, client_id=user.get("client_id")
+    )
 
     return BaseResponse(data=result)
 
@@ -286,7 +326,9 @@ async def update_company_product(
     # Get old data for audit trail
     old_data = None
     try:
-        old_product = await service.get_company_product_by_id(company_product_id)
+        old_product = await service.get_company_product_by_id(
+            company_product_id, client_id=user.get("client_id")
+        )
         old_data = {
             "type_of_product": old_product.type_of_product,
             "product_description": old_product.product_description,
@@ -299,7 +341,9 @@ async def update_company_product(
             "product_authorisation": old_product.product_authorisation,
             "marketing_status": old_product.marketing_status,
             "approval_type_id": old_product.approval_type.id,
-            "active_substance_ids": [substance.id for substance in old_product.active_substances],
+            "active_substance_ids": [
+                substance.id for substance in old_product.active_substances
+            ],
         }
     except Exception as e:
         logger.warning(f"Could not get old data for audit trail: {str(e)}")
@@ -319,7 +363,8 @@ async def update_company_product(
         marketing_status=body.marketing_status,
         approval_type_id=body.approval_type_id,
         active_substance_ids=body.active_substance_ids,
-        user_id=user.get("user").id
+        user_id=user.get("user").id,
+        client_id=user.get("client_id"),
     )
 
     # Create audit trail
@@ -335,9 +380,11 @@ async def update_company_product(
             record_name=f"{result.slug}",
         )
     except Exception as e:
-        logger.error(f"Failed to create audit trail for company product update: {str(e)}")
+        logger.error(
+            f"Failed to create audit trail for company product update: {str(e)}"
+        )
 
-    return BaseResponse(data={'message': CompanyProductMessage.COMPANY_PRODUCT_UPDATED})
+    return BaseResponse(data={"message": CompanyProductMessage.COMPANY_PRODUCT_UPDATED})
 
 
 @router.patch(
@@ -372,12 +419,15 @@ async def update_company_product_status(
         CompanyProductNotFoundError: If the company product is not found
     """
     # Get existing company product data for audit comparison
-    existing_company_product = await service.get_company_product_by_id(company_product_id)
+    existing_company_product = await service.get_company_product_by_id(
+        company_product_id, client_id=user.get("client_id")
+    )
     old_data = {"is_active": existing_company_product.is_active}
 
     result = await service.update_company_product_status(
         company_product_id=company_product_id,
-        user_id=user.get("user").id
+        user_id=user.get("user").id,
+        client_id=user.get("client_id"),
     )
 
     # Create audit trail for status change (with error handling)
@@ -388,14 +438,14 @@ async def update_company_product_status(
             to_user_id=None,
             module_name=AuditLogModule.COMPANY_PRODUCT,
             old_data=old_data,
-            new_data={
-                "is_active": not old_data.get("is_active", False),
-            },
+            new_data={"is_active": not old_data.get("is_active", False)},
             reason=STATUS_CHANGED_REASON,
             record_name=f"{existing_company_product.slug}",
         )
     except Exception as e:
         # Log the audit trail error but don't fail the main operation
-        logger.error(f"Failed to create audit trail for company product status change: {str(e)}")
+        logger.error(
+            f"Failed to create audit trail for company product status change: {str(e)}"
+        )
 
     return BaseResponse(data=result)

@@ -1,16 +1,16 @@
-from typing import TYPE_CHECKING, List
 from datetime import datetime
+from typing import TYPE_CHECKING, List
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Boolean, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from apps.company_product.constants import CompanyProductType
 from core.db import Base
 from core.utils.mixins import TimeStampMixin, ULIDPrimaryKeyMixin, UserMixin
 
 if TYPE_CHECKING:
-    from apps.master_modules.models.setup import LookupValuesModel
+    from apps.clients.models.clients import Clients
     from apps.company_product.models.active_substance import ActiveSubstance
+    from apps.master_modules.models.setup import LookupValuesModel
 
 
 class CompanyProduct(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
@@ -37,27 +37,60 @@ class CompanyProduct(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
 
     __tablename__ = "company_product"
 
-    type_of_product: Mapped[str] = mapped_column(String(64), nullable=False)
+    type_of_product: Mapped[str] = mapped_column(
+        ForeignKey("lookup_values_model.id"), nullable=False
+    )
     product_description: Mapped[str] = mapped_column(String(500), nullable=False)
     authorisation_no: Mapped[str] = mapped_column(String(255), nullable=False)
-    country_of_authorisation_id: Mapped[str] = mapped_column(ForeignKey("lookup_values_model.id"), nullable=False)
+    country_of_authorisation_id: Mapped[str] = mapped_column(
+        ForeignKey("lookup_values_model.id"), nullable=False
+    )
     name_of_holder: Mapped[str] = mapped_column(String(500), nullable=False)
-    form_of_admin_id: Mapped[str] = mapped_column(ForeignKey("lookup_values_model.id"), nullable=False)
+    form_of_admin_id: Mapped[str] = mapped_column(
+        ForeignKey("lookup_values_model.id"), nullable=False
+    )
     approval_start_date: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    route_of_administration_id: Mapped[str] = mapped_column(ForeignKey("lookup_values_model.id"), nullable=False)
+    route_of_administration_id: Mapped[str] = mapped_column(
+        ForeignKey("lookup_values_model.id"), nullable=False
+    )
     product_authorisation: Mapped[bool] = mapped_column(Boolean, nullable=False)
     marketing_status: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    approval_type_id: Mapped[str] = mapped_column(ForeignKey("lookup_values_model.id"), nullable=False)
+    approval_type_id: Mapped[str] = mapped_column(
+        ForeignKey("lookup_values_model.id"), nullable=False
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     slug: Mapped[str] = mapped_column(String(500), nullable=False)
     product_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
     synonym: Mapped[str] = mapped_column(String(500), nullable=True)
 
+    # Relationships (singular lookups: joinedload-friendly)
+    type_of_product_rel: Mapped["LookupValuesModel"] = relationship(
+        "LookupValuesModel", foreign_keys=[type_of_product], lazy="selectin"
+    )
+    country_of_authorisation: Mapped["LookupValuesModel"] = relationship(
+        "LookupValuesModel", foreign_keys=[country_of_authorisation_id], lazy="selectin"
+    )
+    form_of_admin: Mapped["LookupValuesModel"] = relationship(
+        "LookupValuesModel", foreign_keys=[form_of_admin_id], lazy="selectin"
+    )
+    route_of_administration: Mapped["LookupValuesModel"] = relationship(
+        "LookupValuesModel", foreign_keys=[route_of_administration_id], lazy="selectin"
+    )
+    approval_type: Mapped["LookupValuesModel"] = relationship(
+        "LookupValuesModel", foreign_keys=[approval_type_id], lazy="selectin"
+    )
+
+    client: Mapped["Clients"] = relationship(
+        "Clients", lazy="raise_on_sql"
+    )  # prevent accidental lazy N+1
+
+    # Many-to-many with ActiveSubstance via link table
     active_substances: Mapped[List["ActiveSubstance"]] = relationship(
         "ActiveSubstance",
         secondary="company_product_active_substance_link",
-        back_populates="company_products"
+        back_populates="company_products",
+        lazy="selectin",
     )
 
     __table_args__ = (
@@ -65,7 +98,9 @@ class CompanyProduct(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
     )
 
 
-class CompanyProductActiveSubstanceLink(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
+class CompanyProductActiveSubstanceLink(
+    Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin
+):
     """Model for representing CompanyProductActiveSubstanceLink information.
 
     Attributes:
@@ -75,18 +110,21 @@ class CompanyProductActiveSubstanceLink(Base, ULIDPrimaryKeyMixin, TimeStampMixi
 
     __tablename__ = "company_product_active_substance_link"
 
-    company_product_id: Mapped[str] = mapped_column(ForeignKey("company_product.id"), nullable=False)
-    active_substance_id: Mapped[str] = mapped_column(ForeignKey("active_substance.id"), nullable=False)
+    company_product_id: Mapped[str] = mapped_column(
+        ForeignKey("company_product.id"), nullable=False
+    )
+    active_substance_id: Mapped[str] = mapped_column(
+        ForeignKey("active_substance.id"), nullable=False
+    )
+
+    # optional relationships (not required, but handy)
+    company_product = relationship("CompanyProduct", lazy="raise_on_sql")
+    active_substance = relationship("ActiveSubstance", lazy="raise_on_sql")
 
     __table_args__ = (
-        UniqueConstraint("company_product_id", "active_substance_id", name="uq_company_product_active_substance"),
-    )
-
-    company_product: Mapped["CompanyProduct"] = relationship(
-        "CompanyProduct", back_populates="active_substances", 
-        foreign_keys=[company_product_id]
-    )
-    active_substance: Mapped["ActiveSubstance"] = relationship(
-        "ActiveSubstance", back_populates="company_products",
-        foreign_keys=[active_substance_id]
+        UniqueConstraint(
+            "company_product_id",
+            "active_substance_id",
+            name="uq_company_product_active_substance",
+        ),
     )

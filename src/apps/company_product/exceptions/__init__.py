@@ -1,40 +1,53 @@
 from apps.company_product.exceptions.active_substance import (
-    ActiveSubstanceNotFoundError,
     ActiveSubstanceAlreadyExistsError,
-    InvalidStrengthUnitError,
+    ActiveSubstanceNotFoundError,
     ActiveSubstanceValidationError,
-    DuplicateCombinationError,
-    StrengthUnitNotFoundError,
-    InvalidSlugError,
-    SlugAlreadyExistsError,
-    InvalidIngredientNameError,
-    InvalidTermIdError,
-    InvalidStrengthValueError,
-    InvalidTermVersionError,
-    ReasonRequiredError,
-    NoFieldsToUpdateError,
-    CannotDeleteActiveError,
     CannotActivateDeletedError,
+    CannotDeleteActiveError,
+    DuplicateCombinationError,
+    InvalidIngredientNameError,
+    InvalidSlugError,
+    InvalidStrengthUnitError,
+    InvalidStrengthValueError,
+    InvalidTermIdError,
+    InvalidTermVersionError,
+    NoFieldsToUpdateError,
+    ReasonRequiredError,
+    SlugAlreadyExistsError,
+    StrengthUnitNotFoundError,
 )
 from apps.company_product.exceptions.company_product import (
-    CompanyProductNotFoundError,
+    ActiveSubstanceNotActiveError,
+)
+from apps.company_product.exceptions.company_product import (
+    ActiveSubstanceNotFoundError as CompanyProductActiveSubstanceNotFoundError,
+)
+from apps.company_product.exceptions.company_product import (
     CompanyProductAlreadyExistsError,
+    CompanyProductNotFoundError,
     CompanyProductValidationError,
+    DuplicateAuthorisationNumberError,
+    InvalidApprovalStartDateError,
+    InvalidApprovalTypeError,
+    InvalidAuthorisationNumberError,
     InvalidCountryOfAuthorisationError,
     InvalidFormOfAdminError,
-    InvalidRouteOfAdministrationError,
-    InvalidApprovalTypeError,
-    DuplicateAuthorisationNumberError,
-    InvalidSlugError as CompanyProductInvalidSlugError,
-    SlugAlreadyExistsError as CompanyProductSlugAlreadyExistsError,
-    InvalidProductDescriptionError,
-    InvalidAuthorisationNumberError,
     InvalidNameOfHolderError,
-    InvalidApprovalStartDateError,
-    ReasonRequiredError as CompanyProductReasonRequiredError,
+    InvalidProductDescriptionError,
+    InvalidRouteOfAdministrationError,
+)
+from apps.company_product.exceptions.company_product import (
+    InvalidSlugError as CompanyProductInvalidSlugError,
+)
+from apps.company_product.exceptions.company_product import InvalidTypeOfProductError
+from apps.company_product.exceptions.company_product import (
     NoFieldsToUpdateError as CompanyProductNoFieldsToUpdateError,
-    ActiveSubstanceNotFoundError as CompanyProductActiveSubstanceNotFoundError,
-    ActiveSubstanceNotActiveError,
+)
+from apps.company_product.exceptions.company_product import (
+    ReasonRequiredError as CompanyProductReasonRequiredError,
+)
+from apps.company_product.exceptions.company_product import (
+    SlugAlreadyExistsError as CompanyProductSlugAlreadyExistsError,
 )
 
 __all__ = [
@@ -61,6 +74,7 @@ __all__ = [
     "InvalidFormOfAdminError",
     "InvalidRouteOfAdministrationError",
     "InvalidApprovalTypeError",
+    "InvalidTypeOfProductError",
     "DuplicateAuthorisationNumberError",
     "CompanyProductInvalidSlugError",
     "CompanyProductSlugAlreadyExistsError",

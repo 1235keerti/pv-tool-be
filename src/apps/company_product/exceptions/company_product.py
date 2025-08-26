@@ -1,10 +1,5 @@
 from apps.company_product.constants import CompanyProductErrorMessage
-from core.exceptions import (
-    AlreadyExistsError,
-    BadRequestError,
-    NotFoundError,
-    UnprocessableEntityError,
-)
+from core.exceptions import AlreadyExistsError, BadRequestError, NotFoundError
 
 
 class CompanyProductNotFoundError(NotFoundError):
@@ -47,6 +42,12 @@ class InvalidApprovalTypeError(BadRequestError):
     """Exception raised when approval type is invalid."""
 
     message: str = "Invalid approval type"
+
+
+class InvalidTypeOfProductError(BadRequestError):
+    """Exception raised when type of product is invalid."""
+
+    message: str = "Invalid type of product"
 
 
 class DuplicateAuthorisationNumberError(AlreadyExistsError):
