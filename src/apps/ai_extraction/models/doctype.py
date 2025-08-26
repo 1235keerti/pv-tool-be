@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from apps.ai_extraction.models.extraction_audit import ExtractionAuditModel
     from apps.ai_extraction.models.llm import ExtractionAgentModel
     from apps.ai_extraction.models.prompt_template import PromptTemplateModel
+    from apps.document_intake.models.document_intake import DocumentIntakeHistory
 
 
 class DocTypeModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin):

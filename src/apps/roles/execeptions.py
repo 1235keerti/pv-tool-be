@@ -19,3 +19,9 @@ class RoleAssignedFoundError(BadRequestError):
     already assigned to user."""
 
     message = RoleMessage.ROLE_ASSIGNED_FOUND
+
+
+class RoleLockedError(BadRequestError):
+    """Exception raised when attempting to update a locked role."""
+
+    message = RoleMessage.ROLE_LOCKED

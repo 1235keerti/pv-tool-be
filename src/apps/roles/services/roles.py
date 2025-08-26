@@ -13,8 +13,12 @@ from sqlalchemy.orm import selectinload
 
 from apps.modules.models import ModulePermissionLink, Modules
 from apps.permissions.execeptions import InvalidModulePermissionError
-from apps.roles.constants import RolesSortBy
-from apps.roles.execeptions import RoleAlreadyExistsError, RoleNotFoundError
+from apps.roles.constants import SUPER_ADMIN_ROLE_SLUG, RolesSortBy
+from apps.roles.execeptions import (
+    RoleAlreadyExistsError,
+    RoleLockedError,
+    RoleNotFoundError,
+)
 from apps.roles.models import RoleModulePermissionLink, Roles
 from apps.roles.schemas.response import (
     BaseRoleResponse,
@@ -96,7 +100,8 @@ class RoleService:
           - client_id (str | None): Optional client ID.
           - user_id (str | None): Optional user ID.
         Returns:
-            Roles: RoleModel with newly created role.
+            Roles: RoleModel with newly created role. The role will be locked (is_locked=True)
+            if its slug is 'super-admin', otherwise it will be unlocked (is_locked=False).
 
         Raises:
             RoleAlreadyExistsError: If a role with the same name already exists.
@@ -115,6 +120,9 @@ class RoleService:
         )
 
         async with self.session.begin_nested():
+
+            is_locked = slug == SUPER_ADMIN_ROLE_SLUG
+
             role = Roles(
                 name=name,
                 slug=slug,
@@ -122,6 +130,7 @@ class RoleService:
                 meta_data=role_metadata,
                 created_by=user_id,
                 updated_by=user_id,
+                is_locked=is_locked,
             )
             self.session.add(role)
 
@@ -175,6 +184,9 @@ class RoleService:
             )
             if not role:
                 raise RoleNotFoundError
+
+            if role.is_locked:
+                raise RoleLockedError
 
         # Step 2: Check and update the role name if necessary
         if name and name != role.name:
@@ -420,6 +432,9 @@ class RoleService:
         )
         if not role:
             raise RoleNotFoundError
+
+        if role.is_locked:
+            raise RoleLockedError
 
         if role.is_active:
             role.is_active = False

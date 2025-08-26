@@ -1,7 +1,7 @@
 from enum import Enum as PyEnum
 from typing import TYPE_CHECKING, List, Optional
 
-from sqlalchemy import JSON, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Enum, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from apps.ai_extraction.models.doctype import DocTypeModel
@@ -10,6 +10,7 @@ from core.utils.mixins import TimeStampMixin, ULIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
     from apps.ai_extraction.models.extraction_audit import ExtractionAuditModel
+    from apps.media.models.media import Media
 
 
 class DocumentIntakeStatus(PyEnum):
@@ -43,9 +44,9 @@ class DocumentIntakeHistory(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
         Enum(DocumentIntakeSource), default=DocumentIntakeSource.USER_UPLOAD
     )
     email_body: Mapped[str | None] = mapped_column(Text, nullable=True)
-    file_path: Mapped[str] = mapped_column(Text)
-    file_name: Mapped[str] = mapped_column(String(255))
-    file_size: Mapped[int | None] = mapped_column(Integer)
+    media_id: Mapped[str | None] = mapped_column(
+        ForeignKey("media.id", name="fk_document_intake_media"), nullable=True
+    )
     doc_type_id: Mapped[str] = mapped_column(ForeignKey("doc_type.id"))
 
     # Request tracking
@@ -69,6 +70,7 @@ class DocumentIntakeHistory(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
     doc_type: Mapped["DocTypeModel"] = relationship(
         "DocTypeModel", back_populates="document_intakes"
     )
+    media: Mapped["Media"] = relationship("Media", back_populates="document_intakes")
 
     # Relationship for extraction audits
     extraction_audits: Mapped[List["ExtractionAuditModel"]] = relationship(

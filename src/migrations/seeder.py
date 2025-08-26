@@ -177,3 +177,10 @@ INSERT INTO tenant_users (tenant_id, user_id, role, created_at, updated_at, dele
 VALUES
 ('{tenant_id}', '{user_id}', 'ADMIN', NOW(), NOW(), NULL, '{user_id}', '{user_id}', NULL);
 '''
+
+# SQL to update Super Admin role's locked status
+sql_for_super_admin_lock = '''
+UPDATE roles 
+SET is_locked = true, updated_at = NOW() 
+WHERE slug = 'super-admin';
+'''
