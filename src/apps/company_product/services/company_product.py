@@ -316,9 +316,9 @@ class CompanyProductService:
 
             # Check numeric fields
             numeric_fields = [
-                "TERM ID VERSION DATE/NUMBER",
-                "TERM ID",
-                "STRENGTH (Number)",
+                "Term Id Version Date-Number",
+                "Term Id",
+                "Strength-Number",
             ]
 
             for field in numeric_fields:
@@ -383,12 +383,12 @@ class CompanyProductService:
             ]
 
             required_substance_columns = [
-                "COMPANY PRODUCT SLUG",
-                "ACTIVE INGREDIANT",
-                "TERM ID VERSION DATE/NUMBER",
-                "TERM ID",
-                "STRENGTH (Number)",
-                "STRENGTH (Unit)",
+                "Company Product Slug",
+                "Active Ingredients",
+                "Term Id Version Date-Number",
+                "Term Id",
+                "Strength-Number",
+                "Strength-Unit",
             ]
 
             missing_company_cols = [
@@ -550,16 +550,16 @@ class CompanyProductService:
             for index, row in active_substances_df.iterrows():
                 try:
                     # Convert numeric values to strings
-                    strength_value = str(row["STRENGTH (Number)"])
-                    term_id = str(row["TERM ID"])
-                    term_version_date_number = str(row["TERM ID VERSION DATE/NUMBER"])
+                    strength_value = str(row["Strength-Number"])
+                    term_id = str(row["Term Id"])
+                    term_version_date_number = str(row["Term Id Version Date-Number"])
                     product_slug = row[
-                        "COMPANY PRODUCT SLUG"
+                        "Company Product Slug"
                     ]  # Get product slug from Excel
 
                     # Find strength unit lookup value
                     strength_unit_id = await self._find_lookup_value_by_name(
-                        row["STRENGTH (Unit)"]
+                        row["Strength-Unit"]
                     )
 
                     if not strength_unit_id:
@@ -569,13 +569,13 @@ class CompanyProductService:
 
                     # Prepare values for upsert
                     values = {
-                        "ingredient_name": row["ACTIVE INGREDIANT"],
+                        "ingredient_name": row["Active Ingredients"],
                         "term_id": term_id,
                         "term_version_date_number": term_version_date_number,
                         "strength_value": strength_value,
                         "strength_unit_id": strength_unit_id,
                         "slug": slugify(
-                            f"{row['ACTIVE INGREDIANT']}-{term_id}-{strength_value}-{row['STRENGTH (Unit)']}"
+                            f"{row['Active Ingredients']}-{term_id}-{strength_value}-{row['Strength-Unit']}"
                         ),
                         "updated_by": user_id,
                         "updated_at": datetime.now(),
