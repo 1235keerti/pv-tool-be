@@ -951,7 +951,7 @@ class UserService:
         # Fetch only the role for the specific client
         user_role_link = await self.session.scalar(
             select(UserRoleLink)
-            .options(selectinload(UserRoleLink.role))
+            .options(selectinload(UserRoleLink.role), selectinload(UserRoleLink.client))
             .where(
                 and_(
                     UserRoleLink.user_id == user_id,
@@ -1044,6 +1044,13 @@ class UserService:
             phone=user.phone,
             role=role_data,
             is_active=user.is_active,
+            client=(
+                ClientResponse(
+                    id=user_role_link.client.id, name=user_role_link.client.name
+                )
+                if user_role_link and user_role_link.client
+                else None
+            ),
         )
 
     async def export_users(

@@ -186,6 +186,7 @@ class UserSelfResponse(CamelCaseModel):
     phone: str | None = None
     role: UserSelfRoleResponse | None = None
     is_active: bool
+    client: ClientResponse | None = None
 
 
 class UserMiniOut(CamelCaseModel):
