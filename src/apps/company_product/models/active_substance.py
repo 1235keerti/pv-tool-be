@@ -1,5 +1,6 @@
 from typing import TYPE_CHECKING, List
 
+from apps.clients.models import Clients
 from sqlalchemy import Boolean, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -35,11 +36,13 @@ class ActiveSubstance(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
     )
     slug: Mapped[str] = mapped_column(String(500), unique=True, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
 
     # Relationships
     strength_unit: Mapped["LookupValuesModel"] = relationship(
         "LookupValuesModel", back_populates="active_substances"
     )
+    client: Mapped["Clients"] = relationship("Clients", lazy="raise_on_sql")
 
     # back-populate many-to-many
     company_products: Mapped[List["CompanyProduct"]] = relationship(

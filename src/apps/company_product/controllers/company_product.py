@@ -88,12 +88,30 @@ async def create_company_product(
         product_authorisation=body.product_authorisation,
         marketing_status=body.marketing_status,
         approval_type_id=body.approval_type_id,
+        synonym=body.synonym,
         active_substance_ids=body.active_substance_ids,
         user_id=user.get("user").id,
         client_id=user.get("client_id"),
     )
 
     # Create audit trail
+    new_data = {
+        "type_of_product": result.type_of_product_rel.name,
+        "product_description": result.product_description,
+        "authorisation_no": result.authorisation_no,
+        "country_of_authorisation_id": result.country_of_authorisation.name,
+        "name_of_holder": result.name_of_holder,
+        "form_of_admin_id": result.form_of_admin.name,
+        "approval_start_date": result.approval_start_date,
+        "route_of_administration_id": result.route_of_administration.name,
+        "product_authorisation": result.product_authorisation,
+        "marketing_status": result.marketing_status,
+        "approval_type_id": result.approval_type.name,
+        "synonym": result.synonym,
+        "active_substance_ids": [
+            substance.slug for substance in result.active_substances
+        ],
+    }
     try:
         await audit_service.create_audit_trail(
             request=request,
@@ -101,7 +119,7 @@ async def create_company_product(
             to_user_id=None,
             module_name=AuditLogModule.COMPANY_PRODUCT,
             old_data=None,
-            new_data=body.model_dump(),
+            new_data=new_data,
             reason="",
             record_name=f"{result.slug}",
         )
@@ -165,7 +183,7 @@ async def import_company_products_excel(
             old_data=None,
             new_data={"import_summary": result},
             reason="Bulk import from Excel file",
-            record_name="Excel Import",
+            record_name="Company Product Excel Import",
         )
     except Exception as e:
         logger.error(f"Failed to create audit trail for Excel import: {str(e)}")
@@ -190,8 +208,8 @@ async def get_company_products(
     is_active: Annotated[
         Optional[bool], Query(description="Filter by active status")
     ] = None,
-    type_of_product: Annotated[
-        Optional[str], Query(description="Filter by product type")
+    type_of_products: Annotated[
+        Optional[list[str]], Query(description="Filter by product type")
     ] = None,
     product_description: Annotated[
         Optional[str], Query(description="Filter by product description")
@@ -199,17 +217,14 @@ async def get_company_products(
     authorisation_no: Annotated[
         Optional[str], Query(description="Filter by authorisation number")
     ] = None,
-    country_of_authorisation_id: Annotated[
-        Optional[str], Query(description="Filter by country of authorisation")
+    country_of_authorisation_ids: Annotated[
+        Optional[list[str]], Query(description="Filter by country of authorisation")
     ] = None,
-    form_of_admin_id: Annotated[
-        Optional[str], Query(description="Filter by form of admin")
+    form_of_admin_ids: Annotated[
+        Optional[list[str]], Query(description="Filter by form of admin")
     ] = None,
-    route_of_administration_id: Annotated[
-        Optional[str], Query(description="Filter by route of administration")
-    ] = None,
-    approval_type_id: Annotated[
-        Optional[str], Query(description="Filter by approval type")
+    active_substance_ids: Annotated[
+        Optional[list[str]], Query(description="Filter by active substance")
     ] = None,
     order_by: Annotated[
         Optional[CompanyProductSortBy], Query(description="Order by field")
@@ -222,13 +237,12 @@ async def get_company_products(
     Args:
         params: Pagination parameters
         is_active: Filter by active status
-        type_of_product: Filter by product type
+        type_of_products: Filter by product type
         product_description: Filter by product description
         authorisation_no: Filter by authorisation number
-        country_of_authorisation_id: Filter by country of authorisation
-        form_of_admin_id: Filter by form of admin
-        route_of_administration_id: Filter by route of administration
-        approval_type_id: Filter by approval type
+        country_of_authorisation_ids: Filter by country of authorisation
+        form_of_admin_ids: Filter by form of admin
+        active_substance_ids: Filter by active substance
         order_by: Order by field
         service: CompanyProductService instance
 
@@ -239,13 +253,12 @@ async def get_company_products(
         result = await service.get_company_products(
             params=params,
             is_active=is_active,
-            type_of_product=type_of_product,
+            type_of_products=type_of_products,
             product_description=product_description,
             authorisation_no=authorisation_no,
-            country_of_authorisation_id=country_of_authorisation_id,
-            form_of_admin_id=form_of_admin_id,
-            route_of_administration_id=route_of_administration_id,
-            approval_type_id=approval_type_id,
+            country_of_authorisation_ids=country_of_authorisation_ids,
+            form_of_admin_ids=form_of_admin_ids,
+            active_substance_ids=active_substance_ids,
             order_by=order_by,
             client_id=user.get("client_id"),
         )
@@ -332,19 +345,20 @@ async def update_company_product(
             company_product_id, client_id=user.get("client_id")
         )
         old_data = {
-            "type_of_product": old_product.type_of_product,
+            "type_of_product": old_product.type_of_product.name,
             "product_description": old_product.product_description,
             "authorisation_no": old_product.authorisation_no,
-            "country_of_authorisation_id": old_product.country_of_authorisation.id,
+            "country_of_authorisation_id": old_product.country_of_authorisation.name,
             "name_of_holder": old_product.name_of_holder,
-            "form_of_admin_id": old_product.form_of_admin.id,
+            "form_of_admin_id": old_product.form_of_admin.name,
             "approval_start_date": old_product.approval_start_date.strftime("%Y-%m-%d"),
-            "route_of_administration_id": old_product.route_of_administration.id,
+            "route_of_administration_id": old_product.route_of_administration.name,
             "product_authorisation": old_product.product_authorisation,
             "marketing_status": old_product.marketing_status,
-            "approval_type_id": old_product.approval_type.id,
+            "approval_type_id": old_product.approval_type.name,
+            "synonym": old_product.synonym,
             "active_substance_ids": [
-                substance.id for substance in old_product.active_substances
+                substance.slug for substance in old_product.active_substances
             ],
         }
     except Exception as e:
@@ -364,12 +378,30 @@ async def update_company_product(
         product_authorisation=body.product_authorisation,
         marketing_status=body.marketing_status,
         approval_type_id=body.approval_type_id,
+        synonym=body.synonym,
         active_substance_ids=body.active_substance_ids,
         user_id=user.get("user").id,
         client_id=user.get("client_id"),
     )
 
     # Create audit trail
+    new_data = {
+        "type_of_product": result.type_of_product_rel.name,
+        "product_description": result.product_description,
+        "authorisation_no": result.authorisation_no,
+        "country_of_authorisation_id": result.country_of_authorisation.name,
+        "name_of_holder": result.name_of_holder,
+        "form_of_admin_id": result.form_of_admin.name,
+        "approval_start_date": result.approval_start_date,
+        "route_of_administration_id": result.route_of_administration.name,
+        "product_authorisation": result.product_authorisation,
+        "marketing_status": result.marketing_status,
+        "approval_type_id": result.approval_type.name,
+        "synonym": result.synonym,
+        "active_substance_ids": [
+            substance.slug for substance in result.active_substances
+        ],
+    }
     try:
         await audit_service.create_audit_trail(
             request=request,
@@ -377,7 +409,7 @@ async def update_company_product(
             to_user_id=None,
             module_name=AuditLogModule.COMPANY_PRODUCT,
             old_data=old_data,
-            new_data=body.model_dump(exclude={"reason"}),
+            new_data=new_data,
             reason=body.reason,
             record_name=f"{result.slug}",
         )
@@ -440,7 +472,7 @@ async def update_company_product_status(
             to_user_id=None,
             module_name=AuditLogModule.COMPANY_PRODUCT,
             old_data=old_data,
-            new_data={"is_active": not old_data.get("is_active", False)},
+            new_data={"is_active": result.is_active},
             reason=STATUS_CHANGED_REASON,
             record_name=f"{existing_company_product.slug}",
         )

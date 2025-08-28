@@ -10,6 +10,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from apps.clients.models.clients import Clients
 from apps.company_product.constants import ActiveSubstanceMessage, ActiveSubstanceSortBy
 from apps.company_product.exceptions import (
     ActiveSubstanceNotFoundError,
@@ -97,6 +98,7 @@ class ActiveSubstanceService:
         term_id: str,
         strength_value: str,
         strength_unit_value: str,
+        client_id: str,
     ) -> str:
         """
         Generate a unique slug for the active substance.
@@ -106,9 +108,14 @@ class ActiveSubstanceService:
             term_id: The term ID
             strength_value: The strength value
             strength_unit_value: The strength unit value
+            client_id: The client ID
         Returns:
             A unique slug
         """
+
+        client_code = await self.session.scalar(
+            select(Clients.code).where(Clients.id == client_id)
+        )
 
         # Create base slug
         slug_parts = [
@@ -116,6 +123,7 @@ class ActiveSubstanceService:
             re.sub(r"[^a-zA-Z0-9]", "-", term_id.lower()),
             re.sub(r"[^a-zA-Z0-9]", "-", strength_value.lower()),
             re.sub(r"[^a-zA-Z0-9]", "-", strength_unit_value.lower()),
+            re.sub(r"[^a-zA-Z0-9]", "-", client_code.upper()),
         ]
         base_slug = "-".join(slug_parts)
 
@@ -133,6 +141,7 @@ class ActiveSubstanceService:
         term_version_date_number: str,
         strength_value: str,
         strength_unit_id: str,
+        client_id: str,
         user_id: str = None,
     ) -> ActiveSubstance:
         """
@@ -144,6 +153,7 @@ class ActiveSubstanceService:
             term_version_date_number: The active substance's term version date number
             strength_value: The active substance's strength value
             strength_unit_id: The active substance's strength unit ID
+            client_id: The active substance's client ID
             user_id: ID of the user creating the active substance
 
         Returns:
@@ -164,7 +174,7 @@ class ActiveSubstanceService:
 
         # Generate slug
         slug = await self._generate_unique_slug(
-            ingredient_name, term_id, strength_value, strength_unit_value
+            ingredient_name, term_id, strength_value, strength_unit_value, client_id
         )
 
         # Create active substance
@@ -175,6 +185,7 @@ class ActiveSubstanceService:
             strength_value=strength_value,
             strength_unit_id=strength_unit_id,
             slug=slug,
+            client_id=client_id,
             created_by=user_id,
             updated_by=user_id,
         )
@@ -186,14 +197,14 @@ class ActiveSubstanceService:
         return active_substance
 
     async def get_active_substance_by_id(
-        self, active_substance_id: str
+        self, active_substance_id: str, client_id: Optional[str] = None
     ) -> ActiveSubstanceBaseResponse:
         """
         Get an active substance by ID.
 
         Args:
             active_substance_id: The active substance's ID
-
+            client_id: The active substance's client ID
         Returns:
             The ActiveSubstance object
 
@@ -203,7 +214,12 @@ class ActiveSubstanceService:
         active_substance = await self.session.scalar(
             select(ActiveSubstance)
             .options(selectinload(ActiveSubstance.strength_unit))
-            .where(ActiveSubstance.id == active_substance_id)
+            .where(
+                and_(
+                    ActiveSubstance.id == active_substance_id,
+                    ActiveSubstance.client_id == client_id,
+                )
+            )
         )
 
         if not active_substance:
@@ -232,6 +248,7 @@ class ActiveSubstanceService:
         term_version_date_number: Optional[str] = None,
         strength_value: Optional[str] = None,
         strength_unit_id: Optional[str] = None,
+        client_id: Optional[str] = None,
         order_by: Optional[ActiveSubstanceSortBy] = None,
     ) -> Page[ActiveSubstance]:
         """
@@ -246,6 +263,7 @@ class ActiveSubstanceService:
             strength_value: Filter by strength value
             strength_unit_id: Filter by strength unit ID
             order_by: Order by field
+            client_id: Filter by client ID
         Returns:
             Paginated list of ActiveSubstance objects
         """
@@ -276,6 +294,8 @@ class ActiveSubstanceService:
             query = query.where(
                 ActiveSubstance.strength_unit_id.ilike(f"%{strength_unit_id}%")
             )
+        if client_id:
+            query = query.where(ActiveSubstance.client_id == client_id)
 
         sort_options = {
             ActiveSubstanceSortBy.INGREDIENT_NAME_DESC: ActiveSubstance.ingredient_name.desc(),
@@ -322,6 +342,7 @@ class ActiveSubstanceService:
         term_version_date_number: Optional[str] = None,
         strength_value: Optional[str] = None,
         strength_unit_id: Optional[str] = None,
+        client_id: Optional[str] = None,
         user_id: str = None,
     ) -> ActiveSubstance:
         """
@@ -334,6 +355,7 @@ class ActiveSubstanceService:
             term_version_date_number: New term version date number (optional)
             strength_value: New strength value (optional)
             strength_unit_id: New strength unit ID (optional)
+            client_id: The active substance's client ID
             user_id: ID of the user updating the active substance
 
         Returns:
@@ -386,8 +408,10 @@ class ActiveSubstanceService:
                 active_substance.term_id,
                 active_substance.strength_value,
                 strength_unit_value,
+                client_id,
             )
 
+        active_substance.client_id = client_id
         active_substance.updated_by = user_id
 
         await self.session.flush()

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 
 from pydantic import Field
 
@@ -55,13 +56,6 @@ class CompanyProductActiveSubstanceResponse(CamelCaseModel):
     ingredient_name: str = Field(
         ..., description="The active substance's ingredient name"
     )
-    term_id: str = Field(..., description="The active substance's term ID")
-    strength_value: str = Field(
-        ..., description="The active substance's strength value"
-    )
-    strength_unit: CompanyProductLookupResponse = Field(
-        ..., description="The active substance's strength unit"
-    )
     slug: str = Field(..., description="The active substance's slug")
 
 
@@ -74,6 +68,9 @@ class CompanyProductBaseResponse(CamelCaseModel):
     )
     product_description: str = Field(
         ..., description="The company product's product description"
+    )
+    product_id: str = Field(
+        ..., description="The company product's product ID"
     )
     authorisation_no: str = Field(
         ..., description="The company product's authorisation number"
@@ -102,6 +99,7 @@ class CompanyProductBaseResponse(CamelCaseModel):
     )
     slug: str = Field(..., description="The company product's unique slug")
     is_active: bool = Field(..., description="The company product's active status")
+    synonym: Optional[str] = Field(None, description="The company product's synonym")
     active_substances: list[CompanyProductActiveSubstanceResponse] = Field(
         ..., description="List of associated active substances"
     )

@@ -66,6 +66,7 @@ async def create_active_substance(
         term_version_date_number=body.term_version_date_number,
         strength_value=body.strength_value,
         strength_unit_id=body.strength_unit_id,
+        client_id=user.get("client_id"),
         user_id=user.get("user").id
     )
 
@@ -231,6 +232,7 @@ async def update_active_substance(
         term_version_date_number=body.term_version_date_number,
         strength_value=body.strength_value,
         strength_unit_id=body.strength_unit_id,
+        client_id=user.get("client_id"),
         user_id=user.get("user").id
     )
 
