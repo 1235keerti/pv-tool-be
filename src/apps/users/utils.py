@@ -5,6 +5,7 @@ from fastapi.exceptions import HTTPException
 from fastapi.params import Depends
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from apps.clients.models.clients import Clients
 from apps.modules.models import Modules
@@ -29,12 +30,23 @@ async def current_user(
     :return: Dictionary containing user object and client_id.
     """
 
-    # First, verify the user exists and has access to the specified client
-    user = await session.scalar(
-        select(Users).where(
-            Users.id == token_claims.get("id"),
+    stmt = (
+        select(Users)
+        .join(UserRoleLink, UserRoleLink.user_id == Users.id)
+        .join(Clients, Clients.id == UserRoleLink.client_id)
+        .options(load_only(Users.id, Users.email, Users.is_active))
+        .where(
+            and_(
+                Users.id == token_claims.get("id"),
+                Users.is_active.is_(True),
+                Users.deleted_at.is_(None),
+                Clients.id == token_claims.get("client_id"),  # match by slug
+                Clients.is_active.is_(True),  # only active clients
+                Clients.deleted_at.is_(None),  # if you soft-delete via TimeStampMixin
+            )
         )
     )
+    user = await session.scalar(stmt)
 
     if not user:
         raise UnauthorizedError(message=ErrorMessage.UNAUTHORIZED)
@@ -127,10 +139,7 @@ def permission_required(
 
         modules_result = await session.execute(
             select(Modules.id, Modules.slug, Modules.parent_module_id).where(
-                and_(
-                    Modules.slug.in_(all_slugs),
-                    Modules.deleted_at.is_(None),
-                )
+                and_(Modules.slug.in_(all_slugs), Modules.deleted_at.is_(None))
             )
         )
         rows = modules_result.all()

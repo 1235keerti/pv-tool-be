@@ -212,8 +212,8 @@ class UserService:
         params: Params | None = None,
         user_ids: list[str] | None = None,
         search: str | None = None,
-        role_slug: str | None = None,
-        client_slug: str | None = None,
+        role_id: str | None = None,
+        client_search_id: str | None = None,
         sortby: UserSortBy | None = None,
         is_active: bool | None = None,
     ):
@@ -224,8 +224,8 @@ class UserService:
           - params (Params | None): Optional pagination parameters.
           - user_ids (list[str] | None): Optional list of user IDs to filter.
           - search (str | None): Optional filter by email address or phone number.
-          - role_slug (str | None): Optional filter by user role.
-          - client_slug (str | None): Optional filter by client.
+          - role_id (str | None): Optional filter by user role.
+          - client_search_id (str | None): Optional filter by client.
           - sortby (UserSortBy | None): Optional sorting field and direction.
           - is_active (bool | None): Optional filter by active status.
 
@@ -256,6 +256,9 @@ class UserService:
                 selectinload(Users.role_links).selectinload(UserRoleLink.role),
                 selectinload(Users.role_links).selectinload(UserRoleLink.client),
             )
+            .join(UserRoleLink, Users.id == UserRoleLink.user_id)
+            .join(Roles, UserRoleLink.role_id == Roles.id)
+            .join(Clients, UserRoleLink.client_id == Clients.id)
             .where(Users.deleted_at.is_(None))
         )
 
@@ -272,27 +275,15 @@ class UserService:
                 )
             )
 
-        if role_slug:
-            query = (
-                query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
-                .join(Roles, UserRoleLink.role_id == Roles.id)
-                .where(Roles.slug.ilike(f"%{role_slug}%"))
-            )
-
-        if client_slug:
-            query = (
-                query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
-                .join(Clients, UserRoleLink.client_id == Clients.id)
-                .where(Clients.slug.ilike(f"%{client_slug}%"))
-            )
+        # if role_id and client_search_id:
+        #     query = query.where(Roles.id == role_id, Clients.id == client_search_id)
+        if role_id:
+            query = query.where(Roles.id == role_id)
+        if client_search_id:
+            query = query.where(Clients.id == client_search_id)
 
         if is_active is not None:
             query = query.where(Users.is_active == is_active)
-
-        if sortby in [UserSortBy.ROLE_DESC, UserSortBy.ROLE_ASC]:
-            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(
-                Roles, UserRoleLink.role_id == Roles.id
-            )
 
         sort_options = {
             UserSortBy.NAME_DESC: Users.first_name.desc(),
@@ -556,8 +547,8 @@ class UserService:
         user: str,
         user_ids: list[str] | None = None,
         search: str | None = None,
-        role_slug: str | None = None,
-        client_slug: str | None = None,
+        role_id: str | None = None,
+        client_search_id: str | None = None,
         sortby: UserSortBy | None = None,
         is_active: bool | None = None,
     ) -> Page[ListUserResponse]:
@@ -569,7 +560,7 @@ class UserService:
           - param (Params): Pagination parameters including page number and size.
           - user_ids (list[str] | None): Optional list of user IDs to filter.
           - search (str | None): Optional filter by email address or phone number.
-          - role_slug (str | None): Optional filter by user role.
+          - role_id (str | None): Optional filter by user role.
           - is_active (bool | None): Optional filter by active status.
           - sortby (UserSortBy | None): Optional sorting field and direction.
 
@@ -584,8 +575,8 @@ class UserService:
             params=page_param,
             user_ids=user_ids,
             search=search,
-            role_slug=role_slug,
-            client_slug=client_slug,
+            role_id=role_id,
+            client_search_id=client_search_id,
             sortby=sortby,
             is_active=is_active,
         )
@@ -960,7 +951,7 @@ class UserService:
         # Fetch only the role for the specific client
         user_role_link = await self.session.scalar(
             select(UserRoleLink)
-            .options(selectinload(UserRoleLink.role))
+            .options(selectinload(UserRoleLink.role), selectinload(UserRoleLink.client))
             .where(
                 and_(
                     UserRoleLink.user_id == user_id,
@@ -1053,14 +1044,21 @@ class UserService:
             phone=user.phone,
             role=role_data,
             is_active=user.is_active,
+            client=(
+                ClientResponse(
+                    id=user_role_link.client.id, name=user_role_link.client.name
+                )
+                if user_role_link and user_role_link.client
+                else None
+            ),
         )
 
     async def export_users(
         self,
         user_ids: list[str] | None = None,
         search: str | None = None,
-        role: str | None = None,
-        client: str | None = None,
+        role_id: str | None = None,
+        client_search_id: str | None = None,
         is_active: bool | None = None,
         sortby: UserSortBy | None = None,
     ) -> bytes:
@@ -1083,8 +1081,8 @@ class UserService:
         users = await self.fetch_users(
             user_ids=user_ids,
             search=search,
-            role_slug=role,
-            client_slug=client,
+            role_id=role_id,
+            client_search_id=client_search_id,
             is_active=is_active,
             sortby=sortby,
         )
@@ -1264,13 +1262,27 @@ class UserService:
         if token:
             user_id = token.get("id")
             client_slug = token.get("client_id")
-            user = await self.session.scalar(
+            stmt = (
                 select(Users)
+                .join(UserRoleLink, UserRoleLink.user_id == Users.id)
+                .join(Clients, Clients.id == UserRoleLink.client_id)
                 .options(load_only(Users.id, Users.is_active))
-                .where(Users.id == user_id)
+                .where(
+                    and_(
+                        Users.id == user_id,
+                        Users.is_active.is_(True),
+                        Users.deleted_at.is_(None),
+                        Clients.id == client_slug,  # match by slug
+                        Clients.is_active.is_(True),  # only active clients
+                        Clients.deleted_at.is_(
+                            None
+                        ),  # if you soft-delete via TimeStampMixin
+                    )
+                )
             )
+            user = await self.session.scalar(stmt)
 
-            if not user or not user.is_active:
+            if not user:
                 raise UnauthorizedError(message=UNAUTHORIZED)
 
             access_token = access.encode(

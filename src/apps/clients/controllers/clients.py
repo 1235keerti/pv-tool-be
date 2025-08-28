@@ -87,7 +87,7 @@ async def create_client(
     response_model=BaseResponse[ClientListResponse],
     name="List Clients",
     description="List all clients with pagination and filters (returns only id, name, and code)",
-    dependencies=[Depends(permission_required(["clients"], ["client-management"]))],
+    # dependencies=[Depends(permission_required(["clients"], ["client-management"]))],
     operation_id="list-clients",
 )
 async def list_clients(
@@ -142,7 +142,6 @@ async def get_public_clients(
 )
 async def get_client(
     service: Annotated[ClientService, Depends()],
-    user: Annotated[tuple[Users, str], Depends(current_user)],
     client_id: str = Path(..., description="Client ID"),
 ) -> BaseResponse[ClientResponse]:
     """

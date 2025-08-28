@@ -120,7 +120,7 @@ async def create_role(
     name="Get all roles",
     description="Get all roles",
     operation_id="get-all-roles",
-    dependencies=[Depends(permission_required(["roles"], ["role-management"]))],
+    # dependencies=[Depends(permission_required(["roles"], ["role-management"]))],
 )
 async def get_all_roles(
     service: Annotated[RoleService, Depends()],
