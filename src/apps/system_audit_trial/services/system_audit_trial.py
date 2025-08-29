@@ -5,6 +5,7 @@ This service creates audit sessions and field changes for every POST, PUT, PATCH
 
 from datetime import datetime, timezone
 import json
+import ast
 from typing import Annotated, Any, Dict, Optional
 from ulid import ULID
 from reportlab.lib.pagesizes import A4, landscape
@@ -45,12 +46,118 @@ class SystemAuditTrialService:
     ) -> None:
         self.session = session
     
+    def _format_metadata(self, data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """
+        Handle metadata formatting for both simple values and nested structures.
+        For nested structures (like role permissions), flatten them into individual field changes.
+        For simple values, return empty list (handled by caller).
+        
+        Args:
+            data (dict): Contains 'oldValue', 'newValue', and 'recordName'
+
+        Returns:
+            List[dict]: List of dicts with keys: 'fieldName', 'oldValue', 'newValue', 'recordName'
+        """
+        try:
+            old_value = data.get("oldValue")
+            new_value = data.get("newValue")
+            record_name = data.get("recordName", "Unknown")
+            
+            # If either value is None or empty, return empty list
+            if old_value is None and new_value is None:
+                return []
+            
+            # Handle the case where values might be string representations of dicts
+            old_dict = None
+            new_dict = None
+            
+            # Try to parse old_value as dict if it's a string
+            if old_value and isinstance(old_value, str):
+                try:
+                    old_dict = ast.literal_eval(old_value)
+                except (ValueError, SyntaxError):
+                    # If it's not a dict string, treat as simple value
+                    old_dict = None
+            
+            # Try to parse new_value as dict if it's a string
+            if new_value and isinstance(new_value, str):
+                try:
+                    new_dict = ast.literal_eval(new_value)
+                except (ValueError, SyntaxError):
+                    # If it's not a dict string, treat as simple value
+                    new_dict = None
+            
+            # If both are simple values (not dicts), return empty list
+            if not isinstance(old_dict, dict) and not isinstance(new_dict, dict):
+                return []
+            
+            # Handle nested dictionary structures (like role permissions or media objects)
+            diffs = []
+            
+            # Ensure we have dicts to work with
+            if not isinstance(old_dict, dict):
+                old_dict = {}
+            if not isinstance(new_dict, dict):
+                new_dict = {}
+            
+            all_keys = set(old_dict.keys()).union(new_dict.keys())
+
+            for key in all_keys:
+                old_item = old_dict.get(key)
+                new_item = new_dict.get(key)
+                
+                # Handle different types of nested values
+                if isinstance(new_item, list):
+                    # For list values (like permissions), use the existing logic
+                    old_permissions = set(old_item) if isinstance(old_item, list) else set()
+                    new_permissions = set(new_item) if isinstance(new_item, list) else set()
+                    
+                    if key not in old_dict:
+                        # Newly added module
+                        diffs.append({
+                            "fieldName": key,
+                            "oldValue": "",
+                            "newValue": str(sorted(new_item)),
+                            "recordName": record_name
+                        })
+                    elif key not in new_dict:
+                        # Removed module
+                        diffs.append({
+                            "fieldName": key,
+                            "oldValue": str(sorted(old_item)),
+                            "newValue": "",
+                            "recordName": record_name
+                        })
+                    elif old_permissions != new_permissions:
+                        # Permissions changed
+                        diffs.append({
+                            "fieldName": key,
+                            "oldValue": str(sorted(old_item)),
+                            "newValue": str(sorted(new_item)),
+                            "recordName": record_name
+                        })
+                else:
+                    # For simple values (like file_name, file_path), just compare them
+                    if old_item != new_item:
+                        diffs.append({
+                            "fieldName": key,
+                            "oldValue": str(old_item) if old_item is not None else "",
+                            "newValue": str(new_item) if new_item is not None else "",
+                            "recordName": record_name
+                        })
+
+            return diffs
+
+        except Exception as e:
+            print(f"[ERROR] Failed to compare permissions: {e}")
+            return []
+
     def _create_field_changes_metadata(
         self,
         old_data: Optional[Dict[str, Any]] = None,
         new_data: Optional[Dict[str, Any]] = None,
         record_name: Optional[str] = None
-    ) -> Dict[str, Any]:
+    ) -> List[Dict[str, Any]]:
         """
         Create metadata JSON for field changes.
         
@@ -60,7 +167,7 @@ class SystemAuditTrialService:
             record_name: Name of the record being modified
             
         Returns:
-            Dictionary with field changes metadata
+            List of field changes metadata
         """
         field_changes = []
         
@@ -68,12 +175,22 @@ class SystemAuditTrialService:
             # This is a CREATE operation
             for field_name, new_value in new_data.items():
                 if new_value is not None:  # Only track non-null values
-                    field_changes.append({
-                        "fieldName": field_name,
-                        "oldValue": None,
-                        "newValue": str(new_value),
-                        "recordName": record_name
-                    })
+                    # Check if this is a nested structure that should be flattened
+                    if isinstance(new_value, dict):
+                        # Skip creating the parent field entry, only create flattened entries
+                        field_changes.extend(self._format_metadata({
+                            "oldValue": None,
+                            "newValue": str(new_value),
+                            "recordName": record_name
+                        }))
+                    else:
+                        # Simple value - create normal field change
+                        field_changes.append({
+                            "fieldName": field_name,
+                            "oldValue": None,
+                            "newValue": str(new_value),
+                            "recordName": record_name
+                        })
         
         elif old_data is not None and new_data is not None:
             # This is an UPDATE operation
@@ -85,12 +202,22 @@ class SystemAuditTrialService:
                 
                 # Only track if there's an actual change
                 if old_value != new_value:
-                    field_changes.append({
-                        "fieldName": field_name,
-                        "oldValue": str(old_value) if old_value is not None else None,
-                        "newValue": str(new_value) if new_value is not None else None,
-                        "recordName": record_name
-                    })
+                    # Check if this is a nested structure that should be flattened
+                    if isinstance(new_value, dict) or isinstance(old_value, dict):
+                        # Skip creating the parent field entry, only create flattened entries
+                        field_changes.extend(self._format_metadata({
+                            "oldValue": str(old_value) if old_value is not None else None,
+                            "newValue": str(new_value) if new_value is not None else None,
+                            "recordName": record_name
+                        }))
+                    else:
+                        # Simple value - create normal field change
+                        field_changes.append({
+                            "fieldName": field_name,
+                            "oldValue": str(old_value) if old_value is not None else None,
+                            "newValue": str(new_value) if new_value is not None else None,
+                            "recordName": record_name
+                        })
         
         return field_changes
     

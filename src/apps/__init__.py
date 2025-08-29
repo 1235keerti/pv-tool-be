@@ -23,6 +23,11 @@ from apps.case.models import (
     SenderDiagnosisModel,
 )
 from apps.clients.models.clients import Clients
+from apps.company_product.models import (
+    ActiveSubstance,
+    CompanyProduct,
+    CompanyProductActiveSubstanceLink,
+)
 from apps.document_intake.models.document_intake import DocumentIntakeHistory
 from apps.mail_box_config.models import (
     MicrosoftCredentialsConfig,
@@ -80,4 +85,7 @@ __all__ = [
     "ReportDuplicateModel",
     "CaseReportInformationModel",
     "MeddraTermModel",
+    "CompanyProduct",
+    "ActiveSubstance",
+    "CompanyProductActiveSubstanceLink",
 ]

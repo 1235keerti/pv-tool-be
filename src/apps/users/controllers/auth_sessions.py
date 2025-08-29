@@ -1,5 +1,7 @@
 """Controller for user."""
 
+import base64
+import json
 from datetime import datetime
 from typing import Annotated
 
@@ -199,11 +201,16 @@ async def login_by_provider(
                     )
                 else:
                     redirect_uri = f"{settings.SOCIAL_AUTH_REDIRECT_URL}"
-                redirect_uri = f"{redirect_uri}?client_slug={client_id}"
+                state_payload = {"client_slug": client_id}
+                state_details = base64.urlsafe_b64encode(
+                    json.dumps(state_payload).encode()
+                ).decode()
                 return (
                     await SSOOAuthClient(provider.value)
                     .oauth.create_client(provider.value)
-                    .authorize_redirect(request, redirect_uri, prompt="login")
+                    .authorize_redirect(
+                        request, redirect_uri, prompt="login", state=state_details
+                    )
                 )
             case _:
                 return RedirectResponse(url=settings.UI_LOGIN_SCREEN)
@@ -221,7 +228,6 @@ async def login_by_provider(
 )
 async def auth(
     request: Request,
-    client_slug: Annotated[str, Query()],
     service: Annotated[MicrosoftSSOService, Depends()],
     provider: Annotated[Providers, Path()],
 ) -> RedirectResponse:
@@ -232,6 +238,22 @@ async def auth(
         match provider:
             case Providers.MICROSOFT:
                 try:
+                    raw_state = request.query_params.get("state")
+                    if raw_state:
+                        data = json.loads(base64.urlsafe_b64decode(raw_state + "=="))
+                        client_slug = data.get("client_slug", None)
+                        if not client_slug:
+                            logger.info(
+                                f"Invalid client in Microsoft callback: {client_slug}"
+                            )
+                            return RedirectResponse(
+                                url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Invalid client in Microsoft callback"
+                            )
+                    else:
+                        logger.info(f"Unexpected error during state: {raw_state}")
+                        return RedirectResponse(
+                            url=f"{settings.LOGIN_REDIRECT_URL_ERROR}?error=Error in state"
+                        )
                     user_data = {}
                     logger.info(f"Request: {request.url}")
                     # Get access token
