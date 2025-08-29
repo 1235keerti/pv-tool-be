@@ -7,7 +7,7 @@ from core.db import Base
 from core.utils.mixins import TimeStampMixin, ULIDPrimaryKeyMixin, UserMixin
 
 if TYPE_CHECKING:
-    from apps.case.models.case import CaseNumberConfiguration
+    from apps.case.models.case import Case, CaseNumberConfiguration
     from apps.mail_box_config.models.mail_box import MicrosoftMailBoxConfig
     from apps.media.models.media import Media
     from apps.users.models.user import UserRoleLink, Users
@@ -59,4 +59,7 @@ class Clients(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
 
     case_number_configurations: Mapped[List["CaseNumberConfiguration"]] = relationship(
         "CaseNumberConfiguration", back_populates="client", cascade="all, delete-orphan"
+    )
+    cases: Mapped[List["Case"]] = relationship(
+        "Case", back_populates="client", cascade="all, delete-orphan"
     )

@@ -5,8 +5,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, Path, Query, status
 
-from apps.case.schemas.request import CaseCreate, CaseIntakeHistoryFilter
-from apps.case.schemas.response import CaseIntakeHistoryItem, CaseResponse
+from apps.case.schemas.request import (
+    CaseCreate,
+    CaseDetailsUpdate,
+    CaseIntakeHistoryFilter,
+)
+from apps.case.schemas.response import (
+    CaseDetailsResponse,
+    CaseIntakeHistoryItem,
+    CaseResponse,
+)
 from apps.case.services.case_service import CaseService
 from apps.document_intake.models.document_intake import (
     DocumentIntakeSource,
@@ -15,7 +23,7 @@ from apps.document_intake.models.document_intake import (
 from apps.users.utils import current_user, permission_required
 from core.types import DocumentType
 from core.utils.pagination import PaginatedResponse
-from core.utils.schema import BaseResponse
+from core.utils.schema import BaseResponse, SuccessResponse
 
 router = APIRouter(prefix="/cases", tags=["Case Management"])
 
@@ -125,3 +133,61 @@ async def get_case(
         BaseResponse containing the case details
     """
     return BaseResponse(data=await service.get_case(case_number))
+
+
+@router.get(
+    "/get-case-details/{case_id}",
+    status_code=status.HTTP_200_OK,
+    name="Get case details",
+    description="Get detailed information about a specific case including client and lookup values",
+    operation_id="get-case-details",
+    dependencies=[Depends(current_user)],
+)
+async def get_case_details(
+    case_id: Annotated[str, Path(..., description="Case ID")],
+    service: Annotated[CaseService, Depends()],
+) -> BaseResponse[CaseDetailsResponse]:
+    """Get case details endpoint.
+
+    Args:
+        case_id: The ID of the case to fetch
+        service: Case service instance
+
+    Returns:
+        CaseDetailsResponse: The case details with all relationships
+
+    Raises:
+        HTTPException: If case is not found
+    """
+
+    return BaseResponse(data=await service.get_case_details(case_id=case_id))
+
+
+@router.patch(
+    "/update-case-details/{case_id}",
+    status_code=status.HTTP_200_OK,
+    name="Update case details",
+    description="Update case details for any section",
+    operation_id="update-case-details",
+    dependencies=[Depends(current_user)],
+)
+async def update_case_details(
+    case_id: Annotated[str, Path(..., description="Case ID")],
+    update_data: Annotated[
+        CaseDetailsUpdate, Body(..., description="Case details to update")
+    ],
+    service: Annotated[CaseService, Depends()],
+) -> BaseResponse[SuccessResponse]:
+    """Update case details endpoint.
+
+    Args:
+        case_id: The ID of the case to update
+        update_data: The case details to update
+        service: Case service instance
+
+    Returns:
+        BaseResponse[SuccessResponse]: Success response after update
+    """
+    return BaseResponse(
+        data=await service.update_case_details(case_id=case_id, update_data=update_data)
+    )

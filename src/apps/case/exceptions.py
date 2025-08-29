@@ -54,3 +54,9 @@ class DuplicateCaseNumberError(BadRequestError):
     """Exception raised when trying to create a case with a duplicate case number."""
 
     message = messages.DUPLICATE_CASE_NUMBER
+
+
+class LookupValueNotFoundException(NotFoundError):
+    """Exception raised when a lookup value is not found."""
+
+    message = messages.LOOKUP_VALUE_NOT_FOUND

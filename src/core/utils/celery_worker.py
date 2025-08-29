@@ -13,6 +13,8 @@ from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 from ulid import ULID
 
 from apps.ai_extraction.services.audit_logger import AuditLogger
+from apps.case.exceptions import NoActiveConfigurationError
+from apps.case.services.case_service import CaseService
 from apps.document_intake.models.document_intake import (
     DocumentIntakeHistory,
     DocumentIntakeSource,
@@ -168,7 +170,10 @@ async def create_document_intake_entry(
 
 @celery_app.task(name="core.utils.celery_worker.process_email_content")
 def process_email_content(
-    email_body: str, attachment_data: Optional[dict] = None
+    email_body: str,
+    attachment_data: Optional[dict] = None,
+    client_id: str | None = None,
+    mail_date: datetime | None = None,
 ) -> dict:
     """Process email content and create necessary entries."""
     try:
@@ -248,7 +253,7 @@ def process_email_content(
                                 # Process document with CIOMS as default doc type
                                 result = await doc_service.process_document(
                                     file=upload_file,
-                                    doc_type="CIOMS",
+                                    doc_type="CIOMS",  # Taking static doc type for now, will be changed to dynamic doc type given by AI in future
                                     request_id=request_id,
                                     audit_logger=audit_logger,
                                     do_intake_entry=False,
@@ -272,7 +277,42 @@ def process_email_content(
                                     f"[REQUEST: {request_id}] Document processing completed"
                                 )
 
-                                return result
+                                # Create case entry if extraction was successful and client_id is provided
+                                case_id = None
+                                if (
+                                    result.status == "success"
+                                    and result.data
+                                    and client_id
+                                ):
+                                    try:
+                                        # Create case using the class method
+                                        case = await CaseService.create_case_from_extraction(
+                                            session=session,
+                                            extraction_data=result.data,
+                                            client_id=client_id,
+                                            mail_date=mail_date,
+                                        )
+
+                                        # Add case to session and flush
+                                        session.add(case)
+                                        await session.flush()
+                                        case_id = case.id
+
+                                        print(
+                                            f"[REQUEST: {request_id}] Created case entry with ID: {case_id}"
+                                        )
+                                    except NoActiveConfigurationError as e:
+                                        print(
+                                            f"[REQUEST: {request_id}] Could not create case: {str(e)}"
+                                        )
+                                    except Exception as case_error:
+                                        print(
+                                            f"[REQUEST: {request_id}] Error creating case: {str(case_error)}"
+                                        )
+                                        print(str(traceback.format_exc()))
+
+                                return result, case_id
+
                             except Exception as file_error:
                                 print(
                                     f"[REQUEST: {request_id}] Error processing file: {str(file_error)}"
@@ -296,12 +336,13 @@ def process_email_content(
                                     )
 
                 # Run document processing
-                extraction_result = loop.run_until_complete(process_doc())
+                extraction_result, case_id = loop.run_until_complete(process_doc())
 
                 return {
                     "request_id": request_id,
                     "intake_id": intake_id,
                     "media_id": media_entry.id,
+                    "case_id": case_id,
                     "status": "success",
                     "extraction_status": extraction_result.status,
                     "extraction_data": extraction_result.data,
@@ -509,6 +550,8 @@ def pooling_mail_box(
                             kwargs={
                                 "email_body": email.get("body", ""),
                                 "attachment_data": attachment_data,
+                                "client_id": mail_box_config.client_id,
+                                "mail_date": email.get("date", None),
                             }
                         )
                         print(f"Created processing task with ID: {task_result.id}")
@@ -517,7 +560,11 @@ def pooling_mail_box(
                     print("\nNo attachments found. Creating single processing task...")
                     # Create a task for processing email without attachment
                     task_result = process_email_content.apply_async(
-                        kwargs={"email_body": email.get("body", "")}
+                        kwargs={
+                            "email_body": email.get("body", ""),
+                            "client_id": mail_box_config.client_id,
+                            "mail_date": email.get("date", None),
+                        }
                     )
                     print(f"Created processing task with ID: {task_result.id}")
 
