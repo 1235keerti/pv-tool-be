@@ -139,7 +139,38 @@ class CompanyProductErrorMessage(StrEnum):
     ACTIVE_SUBSTANCE_NOT_ACTIVE = "One or more active substances are not active"
     PRODUCT_ID_NOT_FOUND = "Product ID not found"
     INVALID_DATE_FORMAT = "Invalid date format. Please use YYYY-MM-DD"
-    MISSING_COLUMNS = "Missing columns {columns} in the uploaded Excel file"
+    MISSING_COLUMNS = "Missing columns in the uploaded Excel file"
     DUPLICATE_PRODUCT_ID = "Duplicate product ID found in the uploaded Excel file"
-    INVALID_BOOLEAN_FIELD = "Invalid {field} value: {value}"
-    INVALID_LOOKUP_VALUE = "Lookup value not found for row {row_num}"
+    INVALID_BOOLEAN_FIELD = "Invalid boolean value"
+    INVALID_LOOKUP_VALUE = "Lookup value not found for row"
+
+
+class CompanyProductColumns(StrEnum):
+    """Define enum type for required company columns."""
+
+    SLUG = "Slug"
+    PRODUCT_ID = "Product Id"
+    TYPE_OF_PRODUCT = "Type Of Product"
+    PRODUCT_DESCRIPTION = "Product Description"
+    AUTHORISATION_NUMBER = "Authorisation Number"
+    COUNTRY_OF_AUTHORISATION = "Country of Authorisation"
+    NAME_OF_HOLDER = "Name of Holder"
+    FORM_OF_ADMIN = "Form of Admin"
+    APPROVAL_START_DATE = "Approval Start Date"
+    ROUTE_OF_ADMINISTRATION = "Route of Administration"
+    PRODUCT_AUTHORIZATION = "Product Authorization"
+    MARKETING_STATUS = "Marketing Status"
+    APPROVAL_TYPE = "Approval Type"
+    STATUS = "Status"
+    SYNONYM = "Synonym"
+
+
+class ActiveSubstanceColumns(StrEnum):
+    """Define enum type for required substance columns."""
+
+    COMPANY_PRODUCT_SLUG = "Company Product Slug"
+    ACTIVE_INGREDIENTS = "Active Ingredients"
+    TERM_ID_VERSION_DATE_NUMBER = "Term Id Version Date-Number"
+    TERM_ID = "Term Id"
+    STRENGTH_NUMBER = "Strength-Number"
+    STRENGTH_UNIT = "Strength-Unit"

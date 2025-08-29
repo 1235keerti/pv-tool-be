@@ -107,6 +107,7 @@ async def get_active_substances(
     strength_unit_id: Annotated[Optional[str], Query(description="Filter by strength unit ID")] = None,
     order_by: Annotated[Optional[ActiveSubstanceSortBy], Query(description="Order by field")] = None,
     service: Annotated[ActiveSubstanceService, Depends()] = None,
+    user: Annotated[tuple[dict, str], Depends(current_user)] = None,
 ) -> BaseResponse[Page[ActiveSubstanceBaseResponse]]:
     """
     Get paginated list of active substances with optional filters.
@@ -125,23 +126,19 @@ async def get_active_substances(
     Returns:
         Paginated list of active substances
     """
-    try:
-        result = await service.get_active_substances(
-            params=params,
-            is_active=is_active,
-            ingredient_name=ingredient_name,
-            term_id=term_id,
-            term_version_date_number=term_version_date_number,
-            strength_value=strength_value,
-            strength_unit_id=strength_unit_id,
-            order_by=order_by,
-        )
+    result = await service.get_active_substances(
+        params=params,
+        is_active=is_active,
+        ingredient_name=ingredient_name,
+        term_id=term_id,
+        term_version_date_number=term_version_date_number,
+        strength_value=strength_value,
+        strength_unit_id=strength_unit_id,
+        order_by=order_by,
+        client_id=user.get("client_id"),
+    )
 
-        return BaseResponse(data=result)
-
-    except Exception as e:
-        logger.error(f"Error getting active substances: {str(e)}")
-        raise
+    return BaseResponse(data=result)
 
 
 @router.get(
@@ -156,6 +153,7 @@ async def get_active_substances(
 async def get_active_substance_by_id(
     active_substance_id: Annotated[str, Path(description="The active substance's ID")],
     service: Annotated[ActiveSubstanceService, Depends()] = None,
+    user: Annotated[tuple[dict, str], Depends(current_user)] = None,
 ) -> BaseResponse[ActiveSubstanceBaseResponse]:
     """
     Get an active substance by ID.
@@ -170,7 +168,7 @@ async def get_active_substance_by_id(
     Raises:
         ActiveSubstanceNotFoundError: If the active substance is not found
     """
-    result = await service.get_active_substance_by_id(active_substance_id)
+    result = await service.get_active_substance_by_id(active_substance_id, client_id=user.get("client_id"))
 
     return BaseResponse(data=result)
 
@@ -213,7 +211,7 @@ async def update_active_substance(
     # Get old data for audit trail
     old_data = None
     try:
-        old_substance = await service.get_active_substance_by_id(active_substance_id)
+        old_substance = await service.get_active_substance_by_id(active_substance_id, client_id=user.get("client_id"))
         old_data = {
             "ingredient_name": old_substance.ingredient_name,
             "term_id": old_substance.term_id,
@@ -286,7 +284,7 @@ async def update_active_substance_status(
         ActiveSubstanceNotFoundError: If the active substance is not found
     """
     # Get existing active substance data for audit comparison
-    existing_active_substance = await service.get_active_substance_by_id(active_substance_id)
+    existing_active_substance = await service.get_active_substance_by_id(active_substance_id, client_id=user.get("client_id"))
     old_data = {"is_active": existing_active_substance.is_active}
 
     result = await service.update_active_substance_status(

@@ -16,6 +16,7 @@ from sqlalchemy.orm import load_only, selectinload
 from apps.clients.models.clients import Clients
 from apps.clients.exceptions import ClientNotFoundError
 from apps.company_product.constants import CompanyProductMessage, CompanyProductSortBy
+from apps.company_product.constants import CompanyProductColumns, ActiveSubstanceColumns
 from apps.company_product.exception import EmptySheetException, InvalidSheetException
 from apps.company_product.exceptions.company_product import (
     ActiveSubstanceNotActiveError,
@@ -285,17 +286,17 @@ class CompanyProductService:
             row_num = index + 2  # Excel row number (1-based + header)
 
             # Check for duplicate product IDs
-            product_id = row["Product Id"]
+            product_id = row[CompanyProductColumns.PRODUCT_ID]
             if product_id in product_ids:
                 raise DuplicateProductIdError()
             
             product_ids.add(product_id)
 
             # Check Product Authorization and Marketing status values
-            for field in ["Product Authorization", "Marketing Status"]:
+            for field in [CompanyProductColumns.PRODUCT_AUTHORIZATION, CompanyProductColumns.MARKETING_STATUS]:
                 value = str(row[field]).strip().lower()
                 if value not in ["yes", "no"]:
-                    raise InvalidBooleanFieldError(field=field, value=value)
+                    raise InvalidBooleanFieldError()
 
     async def import_from_excel(
         self, file: UploadFile, user_id: str, client_id: str
@@ -325,50 +326,22 @@ class CompanyProductService:
                 excel_file, sheet_name="Active Substances", keep_default_na=False
             )
 
-            # Validate required columns
-            required_company_columns = [
-                "Slug",
-                "Product Id",
-                "Type Of Product",
-                "Product Description",
-                "Authorisation Number",
-                "Country of Authorisation",
-                "Name of Holder",
-                "Form of Admin",
-                "Approval Start Date",
-                "Route of Administration",
-                "Product Authorization",
-                "Marketing Status",
-                "Approval Type",
-                "Status",
-                "Synonym",
-            ]
-
-            required_substance_columns = [
-                "Company Product Slug",
-                "Active Ingredients",
-                "Term Id Version Date-Number",
-                "Term Id",
-                "Strength-Number",
-                "Strength-Unit",
-            ]
-
             missing_company_cols = [
                 col
-                for col in required_company_columns
+                for col in CompanyProductColumns
                 if col not in company_products_df.columns
             ]
             missing_substance_cols = [
                 col
-                for col in required_substance_columns
+                for col in ActiveSubstanceColumns
                 if col not in active_substances_df.columns
             ]
 
             if missing_company_cols:
-                raise MissingColumnsError(columns=missing_company_cols)
+                raise MissingColumnsError()
 
             if missing_substance_cols:
-                raise MissingColumnsError(columns=missing_substance_cols)
+                raise MissingColumnsError()
 
             # Validate data in company products sheet
             await self._validate_company_products(company_products_df)
@@ -385,23 +358,23 @@ class CompanyProductService:
             for index, row in company_products_df.iterrows():
                 try:
                     # Convert authorisation number to string
-                    auth_no = str(row["Authorisation Number"])
+                    auth_no = str(row[CompanyProductColumns.AUTHORISATION_NUMBER])
 
                     # Find lookup values
                     country_id = await self._find_lookup_value_by_name(
-                        row["Country of Authorisation"]
+                        row[CompanyProductColumns.COUNTRY_OF_AUTHORISATION]
                     )
                     form_admin_id = await self._find_lookup_value_by_name(
-                        row["Form of Admin"]
+                        row[CompanyProductColumns.FORM_OF_ADMIN]
                     )
                     route_admin_id = await self._find_lookup_value_by_name(
-                        row["Route of Administration"]
+                        row[CompanyProductColumns.ROUTE_OF_ADMINISTRATION]
                     )
                     approval_type_id = await self._find_lookup_value_by_name(
-                        row["Approval Type"]
+                        row[CompanyProductColumns.APPROVAL_TYPE]
                     )
                     type_of_product_id = await self._find_lookup_value_by_name(
-                        row["Type Of Product"]
+                        row[CompanyProductColumns.TYPE_OF_PRODUCT]
                     )
 
                     if not all(
@@ -413,32 +386,32 @@ class CompanyProductService:
                             type_of_product_id,
                         ]
                     ):
-                        raise InvalidLookupValueError(row_num=index + 2)
+                        raise InvalidLookupValueError()
 
                     # Parse approval date and boolean fields
                     approval_date = await self._parse_approval_date(
-                        row["Approval Start Date"]
+                        row[CompanyProductColumns.APPROVAL_START_DATE]
                     )
                     product_auth = await self._parse_boolean_field(
-                        row["Product Authorization"]
+                        row[CompanyProductColumns.PRODUCT_AUTHORIZATION]
                     )
                     marketing_status = await self._parse_boolean_field(
-                        row["Marketing Status"]
+                        row[CompanyProductColumns.MARKETING_STATUS]
                     )
-                    is_active = await self._parse_boolean_field(row["Status"])
+                    is_active = await self._parse_boolean_field(row[CompanyProductColumns.STATUS])
 
                     # Generate product_id if not provided in Excel
-                    product_id = row.get("Product Id")
+                    product_id = row.get(CompanyProductColumns.PRODUCT_ID)
                     if not product_id:
                         raise ProductIdNotFoundError()
 
                     # Prepare values for upsert
                     values = {
                         "type_of_product": type_of_product_id,
-                        "product_description": row["Product Description"],
+                        "product_description": row[CompanyProductColumns.PRODUCT_DESCRIPTION],
                         "authorisation_no": auth_no,
                         "country_of_authorisation_id": country_id,
-                        "name_of_holder": row["Name of Holder"],
+                        "name_of_holder": row[CompanyProductColumns.NAME_OF_HOLDER],
                         "form_of_admin_id": form_admin_id,
                         "approval_start_date": approval_date,
                         "route_of_administration_id": route_admin_id,
@@ -446,9 +419,9 @@ class CompanyProductService:
                         "marketing_status": marketing_status,
                         "approval_type_id": approval_type_id,
                         "is_active": is_active,
-                        "slug": row["Slug"],
+                        "slug": await self._generate_slug(row[CompanyProductColumns.PRODUCT_DESCRIPTION], product_id),
                         "product_id": product_id,
-                        "synonym": row.get("Synonym"),
+                        "synonym": row.get(CompanyProductColumns.SYNONYM),
                         "client_id": client_id,
                         "created_by": user_id,
                         "updated_by": user_id,
@@ -495,33 +468,33 @@ class CompanyProductService:
             for index, row in active_substances_df.iterrows():
                 try:
                     # Convert numeric values to strings
-                    strength_value = str(row["Strength-Number"])
-                    term_id = str(row["Term Id"])
-                    term_version_date_number = str(row["Term Id Version Date-Number"])
+                    strength_value = str(row[ActiveSubstanceColumns.STRENGTH_NUMBER])
+                    term_id = str(row[ActiveSubstanceColumns.TERM_ID])
+                    term_version_date_number = str(row[ActiveSubstanceColumns.TERM_ID_VERSION_DATE_NUMBER])
                     product_slug = row[
-                        "Company Product Slug"
+                        ActiveSubstanceColumns.COMPANY_PRODUCT_SLUG
                     ]  # Get product slug from Excel
 
                     # Find strength unit lookup value
                     strength_unit_id = await self._find_lookup_value_by_name(
-                        row["Strength-Unit"]
+                        row[ActiveSubstanceColumns.STRENGTH_UNIT]
                     )
 
                     if not strength_unit_id:
-                        raise InvalidLookupValueError(row_num=index + 2)
+                        raise InvalidLookupValueError()
 
                     # Prepare values for upsert
                     client_code = await self.session.scalar(
                         select(Clients.code).where(Clients.id == client_id)
                     )
                     values = {
-                        "ingredient_name": row["Active Ingredients"],
+                        "ingredient_name": row[ActiveSubstanceColumns.ACTIVE_INGREDIENTS],
                         "term_id": term_id,
                         "term_version_date_number": term_version_date_number,
                         "strength_value": strength_value,
                         "strength_unit_id": strength_unit_id,
                         "slug": slugify(
-                            f"{row['Active Ingredients']}-{term_id}-{strength_value}-{row['Strength-Unit']}-{client_code.upper()}"
+                            f"{row[ActiveSubstanceColumns.ACTIVE_INGREDIENTS]}-{term_id}-{strength_value}-{row[ActiveSubstanceColumns.STRENGTH_UNIT]}-{client_code.upper()}"
                         ),
                         "client_id": client_id,
                         "created_by": user_id,

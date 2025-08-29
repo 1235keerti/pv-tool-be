@@ -8,7 +8,7 @@ from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import paginate
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 
 from apps.clients.models.clients import Clients
 from apps.company_product.constants import ActiveSubstanceMessage, ActiveSubstanceSortBy
@@ -79,7 +79,12 @@ class ActiveSubstanceService:
         Raises:
             DuplicateCombinationError: If a duplicate is found
         """
-        query = select(ActiveSubstance).where(
+        query = select(ActiveSubstance).options(
+            load_only(ActiveSubstance.ingredient_name),
+            load_only(ActiveSubstance.term_id),
+            load_only(ActiveSubstance.strength_value),
+            load_only(ActiveSubstance.is_active),
+        ).where(
             and_(
                 ActiveSubstance.ingredient_name == ingredient_name,
                 ActiveSubstance.term_id == term_id,
@@ -123,7 +128,7 @@ class ActiveSubstanceService:
             re.sub(r"[^a-zA-Z0-9]", "-", term_id.lower()),
             re.sub(r"[^a-zA-Z0-9]", "-", strength_value.lower()),
             re.sub(r"[^a-zA-Z0-9]", "-", strength_unit_value.lower()),
-            re.sub(r"[^a-zA-Z0-9]", "-", client_code.upper()),
+            re.sub(r"[^a-zA-Z0-9]", "-", client_code.lower()),
         ]
         base_slug = "-".join(slug_parts)
 

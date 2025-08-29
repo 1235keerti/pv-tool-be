@@ -15,8 +15,11 @@ from fastapi import (
     status,
 )
 from fastapi_pagination import Page, Params
+from sqlalchemy import select
+from sqlalchemy.orm import joinedload, selectinload
 
 from apps.company_product.constants import CompanyProductMessage, CompanyProductSortBy
+from apps.company_product.models.company_product import CompanyProductActiveSubstanceLink
 from apps.company_product.schemas.request import (
     CreateCompanyProductRequest,
     UpdateCompanyProductRequest,
@@ -95,6 +98,13 @@ async def create_company_product(
     )
 
     # Create audit trail
+    active_substance_ids = await service.session.scalars(
+        select(CompanyProductActiveSubstanceLink)
+        .where(CompanyProductActiveSubstanceLink.company_product_id == result.id)
+        .options(selectinload(CompanyProductActiveSubstanceLink.active_substance))
+    )
+    active_substance_ids = [substance.active_substance.slug for substance in active_substance_ids]
+
     new_data = {
         "type_of_product": result.type_of_product_rel.name,
         "product_description": result.product_description,
@@ -108,9 +118,7 @@ async def create_company_product(
         "marketing_status": result.marketing_status,
         "approval_type_id": result.approval_type.name,
         "synonym": result.synonym,
-        "active_substance_ids": [
-            substance.slug for substance in result.active_substances
-        ],
+        "active_substance_ids": active_substance_ids,
     }
     try:
         await audit_service.create_audit_trail(
@@ -249,25 +257,20 @@ async def get_company_products(
     Returns:
         Paginated list of company products
     """
-    try:
-        result = await service.get_company_products(
-            params=params,
-            is_active=is_active,
-            type_of_products=type_of_products,
-            product_description=product_description,
-            authorisation_no=authorisation_no,
-            country_of_authorisation_ids=country_of_authorisation_ids,
-            form_of_admin_ids=form_of_admin_ids,
-            active_substance_ids=active_substance_ids,
-            order_by=order_by,
-            client_id=user.get("client_id"),
-        )
+    result = await service.get_company_products(
+        params=params,
+        is_active=is_active,
+        type_of_products=type_of_products,
+        product_description=product_description,
+        authorisation_no=authorisation_no,
+        country_of_authorisation_ids=country_of_authorisation_ids,
+        form_of_admin_ids=form_of_admin_ids,
+        active_substance_ids=active_substance_ids,
+        order_by=order_by,
+        client_id=user.get("client_id"),
+    )
 
-        return BaseResponse(data=result)
-
-    except Exception as e:
-        logger.error(f"Error getting company products: {str(e)}")
-        raise
+    return BaseResponse(data=result)
 
 
 @router.get(

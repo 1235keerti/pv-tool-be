@@ -1,8 +1,8 @@
 """empty message
 
-Revision ID: 674ab35b3ba9
-Revises: ae146f7bda9f
-Create Date: 2025-08-26 13:29:26.266906
+Revision ID: 64c47ad0397f
+Revises: e9562c57e3e4
+Create Date: 2025-08-29 16:20:03.487670
 
 """
 from alembic import op
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = '674ab35b3ba9'
+revision = '64c47ad0397f'
 down_revision = 'e9562c57e3e4'
 branch_labels = None
 depends_on = None
@@ -26,6 +26,7 @@ def upgrade() -> None:
     sa.Column('strength_unit_id', sa.String(), nullable=False),
     sa.Column('slug', sa.String(length=500), nullable=False),
     sa.Column('is_active', sa.Boolean(), nullable=False),
+    sa.Column('client_id', sa.String(), nullable=False),
     sa.Column('id', sa.String(), nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.Column('updated_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
@@ -33,6 +34,7 @@ def upgrade() -> None:
     sa.Column('created_by', sa.String(), nullable=True, comment='User ID who created this record'),
     sa.Column('updated_by', sa.String(), nullable=True, comment='User ID who last updated this record'),
     sa.Column('deleted_by', sa.String(), nullable=True, comment='User ID who soft deleted this record'),
+    sa.ForeignKeyConstraint(['client_id'], ['clients.id'], ),
     sa.ForeignKeyConstraint(['created_by'], ['users.id'], ),
     sa.ForeignKeyConstraint(['deleted_by'], ['users.id'], ),
     sa.ForeignKeyConstraint(['strength_unit_id'], ['lookup_values_model.id'], ),
