@@ -26,6 +26,8 @@ from apps.meddra.controllers import meddra_router
 from apps.modules.controllers import module_router
 from apps.permissions.controllers import permissions_router
 from apps.roles.controllers import roles_router
+from apps.company_product.controllers import active_substance_router
+from apps.company_product.controllers import company_product_router
 from apps.system_audit_trial.controllers import system_audit_trial_router
 from apps.users.controllers import auth_sessions_router, user_router
 from config import AppEnvironment, settings
@@ -62,6 +64,8 @@ def init_routers(_app: FastAPI) -> None:
     base_router.include_router(user_router)
     base_router.include_router(setup_router)
     base_router.include_router(case_router)
+    base_router.include_router(active_substance_router)
+    base_router.include_router(company_product_router)
     base_router.include_router(configurations_router)
     base_router.include_router(mail_box_config_router)
     base_router.include_router(system_audit_trial_router)

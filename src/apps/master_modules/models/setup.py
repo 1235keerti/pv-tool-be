@@ -1,10 +1,13 @@
-from typing import List
+from typing import TYPE_CHECKING, List
 
 from sqlalchemy import ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.db import Base
 from core.utils.mixins import TimeStampMixin, ULIDPrimaryKeyMixin, UserMixin
+
+if TYPE_CHECKING:
+    from apps.company_product.models.active_substance import ActiveSubstance
 
 
 class LookupModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
@@ -47,6 +50,10 @@ class LookupValuesModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
     # Relationships
     lookup_model: Mapped["LookupModel"] = relationship(
         "LookupModel", back_populates="lookup_values"
+    )
+
+    active_substances: Mapped[List["ActiveSubstance"]] = relationship(
+        "ActiveSubstance", back_populates="strength_unit"
     )
 
     # Unique constraint for name within a module
