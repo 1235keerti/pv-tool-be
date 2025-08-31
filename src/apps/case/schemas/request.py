@@ -289,9 +289,10 @@ class CaseReportInformationUpdate(CamelCaseModel):
     additional_documents: Optional[bool] = None
     report_for_nullification: Optional[str] = None
     reason_for_nullification: Optional[str] = None
+    deletion_status: Optional[str] = None
     comment_for_deletion: Optional[str] = None
 
-    @field_validator("aer_status_id", "report_for_nullification")
+    @field_validator("aer_status_id", "report_for_nullification", "deletion_status")
     @classmethod
     def validate_ulid(cls, v: Optional[str]) -> Optional[str]:
         """Validate ULID format for ID if provided."""
@@ -308,9 +309,12 @@ class SenderDiagnosisUpdate(CamelCaseModel):
 
     id: Optional[str] = None  # For updating existing entries
     reported_term: Optional[str] = None
-    meddra_term_id: Optional[str] = None
+    llt_code: Optional[str] = None
+    pt_code: Optional[str] = None
+    primary_soc_code: Optional[str] = None
+    meddra_version: Optional[str] = None
 
-    @field_validator("id", "meddra_term_id")
+    @field_validator("id", "llt_code", "pt_code", "primary_soc_code", "meddra_version")
     @classmethod
     def validate_ulid(cls, v: Optional[str]) -> Optional[str]:
         """Validate ULID format for ID if provided."""

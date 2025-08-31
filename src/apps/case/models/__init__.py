@@ -11,6 +11,7 @@ from apps.case.models.case import (
     SenderCommentsModel,
     SenderDiagnosisModel,
 )
+from apps.case.models.reporter_info import ReporterInfoModel
 
 __all__ = [
     "Case",
@@ -24,4 +25,5 @@ __all__ = [
     "ReportSourceModel",
     "ReportDuplicateModel",
     "CaseReportInformationModel",
+    "ReporterInfoModel",
 ]

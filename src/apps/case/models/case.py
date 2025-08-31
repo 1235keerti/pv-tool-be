@@ -12,6 +12,7 @@ from core.db import Base
 from core.utils.mixins import TimeStampMixin, ULIDPrimaryKeyMixin, UserMixin
 
 if TYPE_CHECKING:
+    from apps.case.models import ReporterInfoModel
     from apps.clients.models.clients import Clients
     from apps.master_modules.models.setup import LookupValuesModel
 
@@ -169,15 +170,15 @@ class Case(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
     duplicate_source: Mapped[List["DuplicateSourceModel"]] = relationship(
         "DuplicateSourceModel", back_populates="case", cascade="all, delete-orphan"
     )
-    case_report_information: Mapped[List["CaseReportInformationModel"]] = relationship(
+    case_report_information: Mapped["CaseReportInformationModel"] = relationship(
         "CaseReportInformationModel",
         back_populates="case",
         cascade="all, delete-orphan",
     )
-    report_duplicate: Mapped[List["ReportDuplicateModel"]] = relationship(
+    report_duplicate: Mapped["ReportDuplicateModel"] = relationship(
         "ReportDuplicateModel", back_populates="case", cascade="all, delete-orphan"
     )
-    report_source: Mapped[List["ReportSourceModel"]] = relationship(
+    report_source: Mapped["ReportSourceModel"] = relationship(
         "ReportSourceModel", back_populates="case", cascade="all, delete-orphan"
     )
     sender_diagnosis: Mapped[List["SenderDiagnosisModel"]] = relationship(
@@ -185,6 +186,9 @@ class Case(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
     )
     sender_comments: Mapped[List["SenderCommentsModel"]] = relationship(
         "SenderCommentsModel", back_populates="case", cascade="all, delete-orphan"
+    )
+    reporters: Mapped[List["ReporterInfoModel"]] = relationship(
+        "ReporterInfoModel", back_populates="case", cascade="all, delete-orphan"
     )
 
     def __repr__(self) -> str:
@@ -265,7 +269,9 @@ class CaseReportInformationModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, User
     deletion_status: Mapped[str | None] = mapped_column(
         ForeignKey("lookup_values_model.id", name="fk_cases_deletion_status")
     )
-    comment_for_deletion: Mapped[str | None] = mapped_column(String(128))
+    comment_for_deletion: Mapped[str | None] = mapped_column(
+        ForeignKey("lookup_values_model.id", name="fk_cases_comment_for_deletion")
+    )
 
     # Relationships
     case: Mapped["Case"] = relationship(
@@ -279,6 +285,9 @@ class CaseReportInformationModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, User
     )
     deletion_status_lookup: Mapped["LookupValuesModel"] = relationship(
         "LookupValuesModel", foreign_keys=[deletion_status], lazy="joined"
+    )
+    comment_for_deletion_lookup: Mapped["LookupValuesModel"] = relationship(
+        "LookupValuesModel", foreign_keys=[comment_for_deletion], lazy="joined"
     )
 
 

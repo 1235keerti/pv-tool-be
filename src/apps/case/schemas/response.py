@@ -170,6 +170,7 @@ class CaseReportInformationResponse(CamelCaseModel):
     locked_reason: Optional[str] = None
     additional_documents: bool = False
     reason_for_nullification: Optional[str] = None
+    deletion_status: Optional[str] = None
     comment_for_deletion: Optional[str] = None
 
     # Include lookup value details
@@ -217,7 +218,7 @@ class CaseDetailsResponse(CamelCaseModel):
     # Organize data by sections
     admin_info: AdminInfoResponse
     link_report: Optional[List[LinkReportResponse]] = None
-    duplicate_source: Optional[DuplicateSourceResponse] = None
+    duplicate_source: Optional[List[DuplicateSourceResponse]] = None
     report_duplicate: Optional[ReportDuplicateResponse] = None
     case_report_information: Optional[CaseReportInformationResponse] = None
     report_source: Optional[ReportSourceResponse] = None

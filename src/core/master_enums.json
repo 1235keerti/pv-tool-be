@@ -60,5 +60,14 @@
   "MeddraSoctype": {
     "Y": "Y",
     "N": "N"
+  },
+  "case":{
+    "ReporterType": {
+      "REPORTER": "REPORTER",
+      "INVESIGATOR": "INVESIGATOR",
+      "AUTHOR": "AUTHOR",
+      "PATIENT": "PATIENT"
+    }
   }
+
 }

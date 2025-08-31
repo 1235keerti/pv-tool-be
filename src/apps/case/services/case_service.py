@@ -836,9 +836,9 @@ class CaseService:
         case = await self.session.scalar(
             select(Case)
             .options(
-                # Load client relationship
+                # Load basic relationships with their essential fields
                 selectinload(Case.client).options(load_only(Clients.id, Clients.name)),
-                # Load lookup value relationships for case
+                # Group all case-level lookup relationships
                 selectinload(Case.primary_country).options(
                     load_only(LookupValuesModel.id, LookupValuesModel.name)
                 ),
@@ -851,18 +851,22 @@ class CaseService:
                 selectinload(Case.case_classification_lookup).options(
                     load_only(LookupValuesModel.id, LookupValuesModel.name)
                 ),
-                # Load report source with its lookups
-                selectinload(Case.report_source)
-                .selectinload(ReportSourceModel.type_of_report)
-                .options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
-                selectinload(Case.report_source)
-                .selectinload(ReportSourceModel.report_source)
-                .options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
-                # Load report duplicate with its lookup
-                selectinload(Case.report_duplicate)
-                .selectinload(ReportDuplicateModel.fda_safety_report_type)
-                .options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
-                # Load link report
+                # Load report source with its lookups in a single query
+                selectinload(Case.report_source).options(
+                    selectinload(ReportSourceModel.type_of_report).options(
+                        load_only(LookupValuesModel.id, LookupValuesModel.name)
+                    ),
+                    selectinload(ReportSourceModel.report_source).options(
+                        load_only(LookupValuesModel.id, LookupValuesModel.name)
+                    ),
+                ),
+                # Load report duplicate with its lookup in a single query
+                selectinload(Case.report_duplicate).options(
+                    selectinload(ReportDuplicateModel.first_sender_of_case).options(
+                        load_only(LookupValuesModel.id, LookupValuesModel.name)
+                    )
+                ),
+                # Load simple relationships with specific fields
                 selectinload(Case.link_report).options(
                     load_only(
                         LinkReportModel.id,
@@ -871,7 +875,6 @@ class CaseService:
                         LinkReportModel.reason_for_linking,
                     )
                 ),
-                # Load duplicate source
                 selectinload(Case.duplicate_source).options(
                     load_only(
                         DuplicateSourceModel.id,
@@ -879,31 +882,34 @@ class CaseService:
                         DuplicateSourceModel.duplicate_number,
                     )
                 ),
-                # Load case report information with its lookups
-                selectinload(Case.case_report_information)
-                .selectinload(CaseReportInformationModel.aer_status)
-                .options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
-                selectinload(Case.case_report_information)
-                .selectinload(
-                    CaseReportInformationModel.report_for_nullification_lookup
-                )
-                .options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
-                selectinload(Case.case_report_information)
-                .selectinload(CaseReportInformationModel.deletion_status_lookup)
-                .options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
-                # Load sender diagnosis
-                selectinload(Case.sender_diagnosis)
-                .selectinload(SenderDiagnosisModel.meddra_term)
-                .options(
-                    load_only(
-                        MeddraTermModel.id,
-                        MeddraTermModel.llt_code,
-                        MeddraTermModel.pt_code,
-                        MeddraTermModel.primary_soc_code,
-                        MeddraTermModel.meddra_version,
+                # Load case report information with all its lookups in a single query
+                selectinload(Case.case_report_information).options(
+                    selectinload(CaseReportInformationModel.aer_status).options(
+                        load_only(LookupValuesModel.id, LookupValuesModel.name)
+                    ),
+                    selectinload(
+                        CaseReportInformationModel.report_for_nullification_lookup
+                    ).options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
+                    selectinload(
+                        CaseReportInformationModel.deletion_status_lookup
+                    ).options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
+                    selectinload(
+                        CaseReportInformationModel.comment_for_deletion_lookup
+                    ).options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
+                ),
+                # Load sender diagnosis with meddra terms in a single query
+                selectinload(Case.sender_diagnosis).options(
+                    selectinload(SenderDiagnosisModel.meddra_term).options(
+                        load_only(
+                            MeddraTermModel.id,
+                            MeddraTermModel.llt_code,
+                            MeddraTermModel.pt_code,
+                            MeddraTermModel.primary_soc_code,
+                            MeddraTermModel.meddra_version,
+                        )
                     )
                 ),
-                # Load sender comments
+                # Load sender comments with specific fields
                 selectinload(Case.sender_comments).options(
                     load_only(
                         SenderCommentsModel.id,
@@ -977,10 +983,13 @@ class CaseService:
         # Get duplicate source if exists
         duplicate_source = None
         if case.duplicate_source:
-            duplicate_source = DuplicateSourceResponse(
-                duplicate_source=case.duplicate_source[0].duplicate_source,
-                duplicate_number=case.duplicate_source[0].duplicate_number,
-            )
+            duplicate_source = [
+                DuplicateSourceResponse(
+                    duplicate_source=duplicate.duplicate_source,
+                    duplicate_number=duplicate.duplicate_number,
+                )
+                for duplicate in case.duplicate_source
+            ]
 
         # Get case report information if exists
         case_report_information = None
@@ -995,6 +1004,7 @@ class CaseService:
                 locked_reason=info.locked_reason,
                 additional_documents=info.additional_documents,
                 reason_for_nullification=info.reason_for_nullification,
+                deletion_status=info.deletion_status,
                 comment_for_deletion=info.comment_for_deletion,
                 aer_status=info.aer_status,
                 report_for_nullification_lookup=info.report_for_nullification_lookup,
@@ -1121,11 +1131,35 @@ class CaseService:
                 update_data_dict = diagnosis_update.model_dump(exclude_unset=True)
                 diagnosis_id = update_data_dict.pop("id", None)
 
-                # Validate meddra_term_id if provided
-                if meddra_term_id := update_data_dict.get("meddra_term_id"):
-                    await self._validate_lookup_values(
-                        {"meddra_term_id": meddra_term_id}
+                # Find matching MedDRA term if codes are provided
+                meddra_fields = {
+                    "llt_code": update_data_dict.pop("llt_code", None),
+                    "pt_code": update_data_dict.pop("pt_code", None),
+                    "primary_soc_code": update_data_dict.pop("primary_soc_code", None),
+                    "meddra_version": update_data_dict.pop("meddra_version", None),
+                }
+
+                # Only search for MedDRA term if at least one code is provided
+                if any(meddra_fields.values()):
+                    # Build query conditions for provided fields
+                    conditions = [
+                        getattr(MeddraTermModel, field) == value
+                        for field, value in meddra_fields.items()
+                        if value is not None
+                    ]
+
+                    # Find matching MedDRA term
+                    meddra_term = await self.session.scalar(
+                        select(MeddraTermModel).where(and_(*conditions))
                     )
+
+                    if not meddra_term:
+                        raise ValueError(
+                            "No matching MedDRA term found for the provided codes"
+                        )
+
+                    # Use the found MedDRA term's ID
+                    update_data_dict["meddra_term_id"] = meddra_term.id
 
                 if diagnosis_id:
                     # Update existing sender diagnosis
@@ -1174,6 +1208,133 @@ class CaseService:
             for comment_id, comment in existing_comments.items():
                 if comment_id not in received_ids:
                     await self.session.delete(comment)
+
+        # Handle duplicate source updates
+        if update_data.case_details.duplicate_source:
+            # Create a map of existing duplicate sources by ID
+            existing_duplicate_sources = {ds.id: ds for ds in case.duplicate_source}
+            received_ids = set()
+
+            for duplicate_source_update in update_data.case_details.duplicate_source:
+                update_data_dict = duplicate_source_update.model_dump(
+                    exclude_unset=True
+                )
+                duplicate_source_id = update_data_dict.pop("id", None)
+
+                if duplicate_source_id:
+                    # Update existing duplicate source
+                    if duplicate_source_id in existing_duplicate_sources:
+                        duplicate_source = existing_duplicate_sources[
+                            duplicate_source_id
+                        ]
+                        for field, value in update_data_dict.items():
+                            setattr(duplicate_source, field, value)
+                        received_ids.add(duplicate_source_id)
+                else:
+                    # Create new duplicate source
+                    new_duplicate_source = DuplicateSourceModel(
+                        case_id=case.id, **update_data_dict
+                    )
+                    self.session.add(new_duplicate_source)
+
+            # Delete duplicate sources that weren't in the request
+            for (
+                duplicate_source_id,
+                duplicate_source,
+            ) in existing_duplicate_sources.items():
+                if duplicate_source_id not in received_ids:
+                    await self.session.delete(duplicate_source)
+
+        # Handle report duplicate updates
+        if update_data.case_details.report_duplicate:
+            update_data_dict = update_data.case_details.report_duplicate.model_dump(
+                exclude_unset=True
+            )
+
+            # Validate first_sender_of_case_id if provided
+            if first_sender_of_case_id := update_data_dict.get(
+                "first_sender_of_case_id"
+            ):
+                await self._validate_lookup_values(
+                    {"first_sender_of_case_id": first_sender_of_case_id}
+                )
+
+            # Update report duplicate fields
+            if case.report_duplicate:
+                for field, value in update_data_dict.items():
+                    setattr(case.report_duplicate, field, value)
+            else:
+                # Create new report duplicate if it doesn't exist
+                report_duplicate = ReportDuplicateModel(
+                    case_id=case.id, **update_data_dict
+                )
+                self.session.add(report_duplicate)
+
+        # Handle case report information updates
+        if update_data.case_details.case_report_information:
+            update_data_dict = (
+                update_data.case_details.case_report_information.model_dump(
+                    exclude_unset=True
+                )
+            )
+
+            # Validate lookup value IDs if provided
+            lookup_fields = {
+                "aer_status_id": update_data_dict.get("aer_status_id"),
+                "report_for_nullification": update_data_dict.get(
+                    "report_for_nullification"
+                ),
+                "deletion_status": update_data_dict.get("deletion_status"),
+                "comment_for_deletion": update_data_dict.get("comment_for_deletion"),
+            }
+            # Filter out None values and validate
+            lookup_fields = {k: v for k, v in lookup_fields.items() if v is not None}
+            if lookup_fields:
+                await self._validate_lookup_values(lookup_fields)
+
+            # Get the first case report information or None
+            case_report_info = next(iter(case.case_report_information), None)
+
+            if case_report_info:
+                # Update existing case report information
+                for field, value in update_data_dict.items():
+                    setattr(case_report_info, field, value)
+            else:
+                # Create new case report information if it doesn't exist
+                new_report_info = CaseReportInformationModel(
+                    case_id=case.id, **update_data_dict
+                )
+                self.session.add(new_report_info)
+
+        # Handle report source updates
+        if update_data.case_details.report_source:
+            update_data_dict = update_data.case_details.report_source.model_dump(
+                exclude_unset=True
+            )
+
+            # Validate lookup value IDs if provided
+            lookup_fields = {
+                "type_of_report_id": update_data_dict.get("type_of_report_id"),
+                "report_source_id": update_data_dict.get("report_source_id"),
+            }
+            # Filter out None values and validate
+            lookup_fields = {k: v for k, v in lookup_fields.items() if v is not None}
+            if lookup_fields:
+                await self._validate_lookup_values(lookup_fields)
+
+            # Get the first report source or None
+            report_source = next(iter(case.report_source), None)
+
+            if report_source:
+                # Update existing report source
+                for field, value in update_data_dict.items():
+                    setattr(report_source, field, value)
+            else:
+                # Create new report source if it doesn't exist
+                new_report_source = ReportSourceModel(
+                    case_id=case.id, **update_data_dict
+                )
+                self.session.add(new_report_source)
 
         await self.session.flush()
         return SuccessResponse(message=CASE_DETAILS_UPDATED_SUCCESSFULLY)
