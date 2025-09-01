@@ -73,6 +73,9 @@ class Settings(BaseSettings):
         None, alias="SOCIAL_AUTH_REDIRECT_URL"
     )
     MICROSOFT_BASE_URL: Optional[str] = Field(None, alias="MICROSOFT_BASE_URL")
+    MICROSOFT_GENERATE_CODE_URL: Optional[str] = Field(
+        None, alias="MICROSOFT_GENERATE_CODE_URL"
+    )
     MICROSOFT_TENANT_ID: Optional[str] = Field(None, alias="MICROSOFT_TENANT_ID")
 
     GENERATE_CODE_REDIRECT_URL: Optional[str] = Field(

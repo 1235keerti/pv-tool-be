@@ -26,8 +26,8 @@ async def generate_refresh_token(
     :param client_secret: client secret of the user
     :return: refresh token
     """
-    base_url = settings.MICROSOFT_BASE_URL
-    url = f"{base_url}/common/oauth2/v2.0/token"
+    base_url = settings.MICROSOFT_GENERATE_CODE_URL
+    url = f"{base_url}/oauth2/v2.0/token"
     print(url)
     headers = {"Content-Type": CONTENT_TYPE}
     data = {
@@ -72,8 +72,8 @@ def generate_access_token(
 ) -> str:
     """Function to generate access token using refresh token"""
     headers = {"Content-Type": CONTENT_TYPE}
-    base_url = settings.MICROSOFT_BASE_URL
-    url = f"{base_url}/common/oauth2/v2.0/token"
+    base_url = settings.MICROSOFT_GENERATE_CODE_URL
+    url = f"{base_url}/oauth2/v2.0/token"
     input_data = {
         "client_id": microsoft_client_id,
         "scope": ACCESS_TOKEN_SCOPE,
