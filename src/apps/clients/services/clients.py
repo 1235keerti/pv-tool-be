@@ -186,17 +186,6 @@ class ClientService:
                     message=f"Client with name '{client_data.name}' already exists"
                 )
 
-        if client_data.code and client_data.code != client.code:
-            existing = await self.session.scalar(
-                select(Clients).where(
-                    and_(Clients.code == client_data.code, Clients.id != client_id)
-                )
-            )
-            if existing:
-                raise ConflictError(
-                    message=f"Client with code '{client_data.code}' already exists"
-                )
-
         # Update media if provided
         if client_data.media:
             if client.media_id:
@@ -232,8 +221,6 @@ class ClientService:
                     model=Clients,
                     existing_id=client_id,
                 )
-        if client_data.code is not None:
-            client.code = client_data.code
         if client_data.description is not None:
             client.description = client_data.description
         if client_data.meta_data is not None:

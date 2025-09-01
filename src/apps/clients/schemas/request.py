@@ -45,9 +45,6 @@ class UpdateClientRequest(CamelCaseModel):
     name: str = Field(
         ..., min_length=1, max_length=128, description="Name of the client"
     )
-    code: str = Field(
-        ..., min_length=1, max_length=16, description="Unique code for the client"
-    )
     description: Optional[str] = Field(
         None, max_length=255, description="Description of the client"
     )
