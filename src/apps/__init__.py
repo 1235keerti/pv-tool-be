@@ -31,6 +31,7 @@ from apps.permissions.models.permissions import Permissions
 from apps.clients.models.clients import Clients
 from apps.media.models.media import Media
 from apps.system_audit_trial.models.system_audit_trial import AuditSession, AuditFieldChange
+from apps.company_product.models import CompanyProduct, CompanyProductActiveSubstanceLink, ActiveSubstance
 
 __all__ = [
     "Base",
@@ -62,4 +63,7 @@ __all__ = [
     "CaseSequenceTracker",
     "AuditSession",
     "AuditFieldChange",
+    "CompanyProduct",
+    "ActiveSubstance",
+    "CompanyProductActiveSubstanceLink",
 ]
