@@ -256,9 +256,6 @@ class UserService:
                 selectinload(Users.role_links).selectinload(UserRoleLink.role),
                 selectinload(Users.role_links).selectinload(UserRoleLink.client),
             )
-            .join(UserRoleLink, Users.id == UserRoleLink.user_id)
-            .join(Roles, UserRoleLink.role_id == Roles.id)
-            .join(Clients, UserRoleLink.client_id == Clients.id)
             .where(Users.deleted_at.is_(None))
         )
 
@@ -278,12 +275,26 @@ class UserService:
         # if role_id and client_search_id:
         #     query = query.where(Roles.id == role_id, Clients.id == client_search_id)
         if role_id:
-            query = query.where(Roles.id == role_id)
+            query = (
+                query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
+                .join(Roles, UserRoleLink.role_id == Roles.id)
+                .where(Roles.id == role_id)
+            )
+
         if client_search_id:
-            query = query.where(Clients.id == client_search_id)
+            query = (
+                query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
+                .join(Clients, UserRoleLink.client_id == Clients.id)
+                .where(Clients.id == client_search_id)
+            )
 
         if is_active is not None:
             query = query.where(Users.is_active == is_active)
+
+        if sortby in [UserSortBy.ROLE_DESC, UserSortBy.ROLE_ASC]:
+            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(
+                Roles, UserRoleLink.role_id == Roles.id
+            )
 
         sort_options = {
             UserSortBy.NAME_DESC: Users.first_name.desc(),
