@@ -272,18 +272,19 @@ class UserService:
                 )
             )
 
-        # if role_id and client_search_id:
-        #     query = query.where(Roles.id == role_id, Clients.id == client_search_id)
+        if role_id or client_search_id:
+            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
+
         if role_id:
             query = (
-                query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
+                query
                 .join(Roles, UserRoleLink.role_id == Roles.id)
                 .where(Roles.id == role_id)
             )
 
         if client_search_id:
             query = (
-                query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
+                query
                 .join(Clients, UserRoleLink.client_id == Clients.id)
                 .where(Clients.id == client_search_id)
             )
@@ -291,18 +292,11 @@ class UserService:
         if is_active is not None:
             query = query.where(Users.is_active == is_active)
 
-        if sortby in [UserSortBy.ROLE_DESC, UserSortBy.ROLE_ASC]:
-            query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id).join(
-                Roles, UserRoleLink.role_id == Roles.id
-            )
-
         sort_options = {
             UserSortBy.NAME_DESC: Users.first_name.desc(),
             UserSortBy.NAME_ASC: Users.first_name.asc(),
             UserSortBy.EMAIL_DESC: Users.email.desc(),
             UserSortBy.EMAIL_ASC: Users.email.asc(),
-            UserSortBy.ROLE_DESC: Roles.name.desc(),
-            UserSortBy.ROLE_ASC: Roles.name.asc(),
             UserSortBy.CREATED_AT_DESC: Users.created_at.desc(),
             UserSortBy.CREATED_AT_ASC: Users.created_at.asc(),
         }
