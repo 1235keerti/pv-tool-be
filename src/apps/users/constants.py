@@ -8,8 +8,6 @@ class UserSortBy(StrEnum):
     NAME_ASC = "name_asc"
     EMAIL_DESC = "email_desc"
     EMAIL_ASC = "email_asc"
-    ROLE_ASC = "role_asc"
-    ROLE_DESC = "role_desc"
     CREATED_AT_DESC = "created_at_desc"
     CREATED_AT_ASC = "created_at_asc"
 
