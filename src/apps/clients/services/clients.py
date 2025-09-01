@@ -51,7 +51,9 @@ class ClientService:
         Get all public clients.
         """
         clients = await self.session.scalars(
-            select(Clients).where(and_(Clients.deleted_at.is_(None), Clients.is_active))
+            select(Clients)
+            .where(and_(Clients.deleted_at.is_(None), Clients.is_active))
+            .order_by(Clients.created_at.desc())
         )
         return [
             GlobalClientResponse(id=client.id, name=client.name) for client in clients
@@ -281,7 +283,7 @@ class ClientService:
             else:
                 query = query.order_by(sort_field.asc())
         else:
-            query = query.order_by(Clients.name.asc())
+            query = query.order_by(Clients.created_at.desc())
 
         # Apply pagination
         pagination_params = Params(page=params.page, size=params.size)

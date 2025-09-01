@@ -374,13 +374,13 @@ class SetupService:
         if is_active is not None:
             stmt = stmt.where(LookupValuesModel.is_active == is_active)
 
-        ordered_stmt = stmt.order_by(LookupValuesModel.updated_at.desc())
+        ordered_stmt = stmt.order_by(LookupValuesModel.created_at.desc())
         page = await paginate_query(
             ordered_stmt,
             self.session,
             params,
             search_fields=["name"],
-            default_sort_by="updated_at",
+            default_sort_by="created_at",
             default_sort_order="desc",
         )
         values = page.items
