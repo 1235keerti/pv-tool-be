@@ -271,7 +271,9 @@ async def change_client_status(
 
     # Change client status
     result = await service.change_client_status(
-        client_id=client_id, current_user_id=user.get("user").id
+        client_id=client_id,
+        current_user_id=user.get("user").id,
+        logged_in_client_id=user.get("client_id"),
     )
 
     # Create audit trail for client status change

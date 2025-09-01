@@ -8,6 +8,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from apps.clients.exceptions import ClientForbiddenError
 from apps.clients.models.clients import Clients
 from apps.clients.schemas.request import (
     CreateClientRequest,
@@ -322,11 +323,14 @@ class ClientService:
         )
 
     async def change_client_status(
-        self, client_id: str, current_user_id: str
+        self, client_id: str, current_user_id: str, logged_in_client_id: str
     ) -> ClientStatusResponse:
         """
         Change the status of a client.
         """
+        if logged_in_client_id == client_id:
+            raise ClientForbiddenError()
+
         client = await self.get_client_by_id(client_id)
         if client.is_active:
             client.is_active = False
