@@ -1,4 +1,4 @@
-from datetime import datetime, date
+from datetime import datetime
 from typing import List, Optional
 
 from pydantic import ConfigDict, Field
@@ -103,7 +103,8 @@ class AERSourceResponse(CamelCaseModel):
     is_primary_source: bool
     source: Optional[LookupValueResponse] = None
     model_config = ConfigDict(from_attributes=True)
-    
+
+
 class ReportSourceResponse(CamelCaseModel):
     """Response schema for report source details."""
 
@@ -147,7 +148,7 @@ class AdminInfoResponse(CamelCaseModel):
     case_version: Optional[str] = None
     status: Optional[str] = None
     client: Optional[ClientResponse] = None
-    lastest_recieved_date: Optional[datetime] = None
+    latest_recieved_date: Optional[datetime] = None
     initial_recieved_date: Optional[datetime] = None
     corporate_recieved_date: Optional[datetime] = None
     medically_confirmed: Optional[bool] = None
@@ -204,7 +205,7 @@ class SenderDiagnosisResponse(CamelCaseModel):
 
     id: Optional[str] = None
     reported_term: Optional[str] = None
-    
+
     # MedDRA fields
     llt_code: Optional[str] = None
     llt_description: Optional[str] = None
@@ -267,7 +268,7 @@ class CaseLiteratureResponse(CamelCaseModel):
     id: str
     article_title: Optional[str] = None
     journal_title: Optional[str] = None
-    publication_date: Optional[date] = None
+    publication_date: Optional[str] = None
     edition: Optional[str] = None
     literature_reference: Optional[str] = None
     doi_name: Optional[str] = None
@@ -331,6 +332,34 @@ class CaseDetails(CamelCaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class LaboratoryResponse(CamelCaseModel):
+    """Response schema for laboratory test results."""
+
+    id: str
+    test_date: Optional[str] = None
+    test_name: Optional[str] = None
+    test_result: Optional[str] = None
+    test_result_unit: Optional[LookupValueResponse] = None
+    test_result_unit_text: Optional[str] = None
+    normal_value_high: Optional[str] = None
+    normal_value_low: Optional[str] = None
+    test_result_code: Optional[LookupValueResponse] = None
+    result_unstructured_data: Optional[str] = None
+    more_info: bool = False
+    comments: Optional[str] = None
+
+    # MedDRA fields
+    llt_code: Optional[str] = None
+    llt_description: Optional[str] = None
+    pt_code: Optional[str] = None
+    pt_description: Optional[str] = None
+    primary_soc_code: Optional[str] = None
+    primary_soc_description: Optional[str] = None
+    meddra_version: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class CaseDetailsResponse(CamelCaseModel):
     """Response schema for case details."""
 
@@ -338,5 +367,6 @@ class CaseDetailsResponse(CamelCaseModel):
     reporter_info: Optional[List[ReporterInfoResponse]] = None
     literatures: Optional[List[CaseLiteratureResponse]] = None
     clinical_study: Optional[CaseClinicalStudyResponse] = None
+    laboratory_tests: Optional[List[LaboratoryResponse]] = None
 
     model_config = ConfigDict(from_attributes=True)

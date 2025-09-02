@@ -12,11 +12,11 @@ from core.utils.mixins import TimeStampMixin, ULIDPrimaryKeyMixin, UserMixin
 
 if TYPE_CHECKING:
     from apps.case.models import ReporterInfoModel
-    from apps.clients.models.clients import Clients
-    from apps.master_modules.models.setup import LookupValuesModel
-    from apps.case.models.literature import CaseLiteratureModel
     from apps.case.models.clinical_study import CaseClinicalStudyModel
     from apps.case.models.laboratory import LaboratoryModel
+    from apps.case.models.literature import CaseLiteratureModel
+    from apps.clients.models.clients import Clients
+    from apps.master_modules.models.setup import LookupValuesModel
 
 
 class CaseNumberConfiguration(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
@@ -127,7 +127,7 @@ class Case(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
     client_id: Mapped[str] = mapped_column(
         ForeignKey("clients.id", name="fk_cases_client_id")
     )
-    lastest_recieved_date: Mapped[datetime] = mapped_column()
+    latest_recieved_date: Mapped[datetime] = mapped_column()
     initial_recieved_date: Mapped[datetime] = mapped_column()
     corporate_recieved_date: Mapped[datetime] = mapped_column()
     primary_country_id: Mapped[str | None] = mapped_column(
@@ -346,7 +346,7 @@ class SenderDiagnosisModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin)
 
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id"))
     reported_term: Mapped[str | None] = mapped_column(String(128))
-    
+
     # MedDRA fields moved from MedDRA table
     llt_code: Mapped[str | None] = mapped_column(String(8))
     llt_description: Mapped[str | None] = mapped_column(String(256))
@@ -366,7 +366,9 @@ class SenderCommentsModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
     __tablename__ = "sender_comments"
 
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id"))
-    comment_language: Mapped[str | None] = mapped_column(ForeignKey("lookup_values_model.id", name="fk_sender_comments_comment_language"))
+    comment_language: Mapped[str | None] = mapped_column(
+        ForeignKey("lookup_values_model.id", name="fk_sender_comments_comment_language")
+    )
     comment_text: Mapped[str | None] = mapped_column(String(128))
 
     # relationships

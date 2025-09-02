@@ -1,13 +1,14 @@
 """Case service module."""
 
 from datetime import datetime
-from typing import Annotated, List, Optional, Union, Any
+from typing import Annotated, Any, List, Optional, Union
 
 from fastapi import Depends
 from sqlalchemy import Select, and_, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, load_only, selectinload
 
+from apps.case.constants import messages
 from apps.case.constants.messages import CASE_DETAILS_UPDATED_SUCCESSFULLY
 from apps.case.exceptions import (
     CaseNotFoundError,
@@ -18,21 +19,22 @@ from apps.case.exceptions import (
     NoActiveConfigurationError,
 )
 from apps.case.models import (
+    AERSourceModel,
     Case,
+    CaseClinicalStudyModel,
+    CaseLiteratureModel,
     CaseNumberComponent,
     CaseNumberConfiguration,
     CaseReportInformationModel,
     CaseSequenceTracker,
+    CaseStudyRegistrationModel,
     DuplicateSourceModel,
+    LaboratoryModel,
     LinkReportModel,
     ReportDuplicateModel,
     ReportSourceModel,
     SenderCommentsModel,
     SenderDiagnosisModel,
-    AERSourceModel,
-    CaseLiteratureModel,
-    CaseClinicalStudyModel,
-    CaseStudyRegistrationModel
 )
 from apps.case.models.reporter_info import ReporterInfoModel
 from apps.case.schemas.request import (
@@ -44,27 +46,29 @@ from apps.case.schemas.request import (
 )
 from apps.case.schemas.response import (
     AdminInfoResponse,
+    AERSourceResponse,
+    CaseClinicalStudyResponse,
     CaseDetails,
     CaseDetailsResponse,
     CaseIntakeHistoryItem,
+    CaseLiteratureResponse,
     CaseReportInformationResponse,
+    CaseStudyRegistrationResponse,
     DuplicateSourceResponse,
+    LaboratoryResponse,
     LinkReportResponse,
+    LookupValueResponse,
     ReportDuplicateResponse,
+    ReporterInfoResponse,
     ReportSourceResponse,
     SenderCommentsResponse,
     SenderDiagnosisResponse,
-    ReporterInfoResponse,
-    AERSourceResponse,
-    CaseLiteratureResponse,
-    CaseClinicalStudyResponse,
-    CaseStudyRegistrationResponse,
-    LookupValueResponse
 )
-from apps.case.types.component_types import ComponentType
 from apps.case.types.common_types import HealthCareProfessionalTypeEnums
+from apps.case.types.component_types import ComponentType
 from apps.clients.models.clients import Clients
 from apps.document_intake.models.document_intake import DocumentIntakeHistory
+from apps.master_modules.exception import InvalidRequestException
 from apps.master_modules.models.setup import LookupValuesModel
 from core.db import db_session
 from core.utils.pagination import (
@@ -73,8 +77,6 @@ from core.utils.pagination import (
     PaginationQueryBuilder,
 )
 from core.utils.schema import SuccessResponse
-from apps.master_modules.exception import InvalidRequestException
-from apps.case.constants import messages
 
 
 def _get_component_signature(
@@ -139,60 +141,53 @@ class CaseService:
                     Case.case_number,
                     Case.case_version,
                     Case.status,
-                    Case.lastest_recieved_date,
+                    Case.latest_recieved_date,
                     Case.initial_recieved_date,
                     Case.corporate_recieved_date,
                     Case.medically_confirmed,
                     Case.primary_country_id,
                     Case.country_of_detection_id,
                     Case.locally_expedited,
-                    Case.case_classification
+                    Case.case_classification,
                 ),
                 # Load basic relationships with their essential fields
                 joinedload(Case.client).load_only(Clients.id, Clients.name),
                 # Group all case-level lookup relationships (many:1)
                 joinedload(Case.primary_country).load_only(
-                    LookupValuesModel.id,
-                    LookupValuesModel.name,
+                    LookupValuesModel.id, LookupValuesModel.name
                 ),
                 joinedload(Case.country_of_detection).load_only(
-                    LookupValuesModel.id,
-                    LookupValuesModel.name,
+                    LookupValuesModel.id, LookupValuesModel.name
                 ),
                 joinedload(Case.locally_expedited_lookup).load_only(
-                    LookupValuesModel.id,
-                    LookupValuesModel.name,
+                    LookupValuesModel.id, LookupValuesModel.name
                 ),
                 joinedload(Case.case_classification_lookup).load_only(
-                    LookupValuesModel.id,
-                    LookupValuesModel.name,
+                    LookupValuesModel.id, LookupValuesModel.name
                 ),
                 # Load 1:many relationships with separate queries
                 selectinload(Case.report_source).options(
                     load_only(
                         ReportSourceModel.id,
                         ReportSourceModel.type_of_report_id,
-                        ReportSourceModel.report_source_id
+                        ReportSourceModel.report_source_id,
                     ),
                     joinedload(ReportSourceModel.type_of_report).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
+                        LookupValuesModel.id, LookupValuesModel.name
                     ),
                     joinedload(ReportSourceModel.report_source).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
-                    )
+                        LookupValuesModel.id, LookupValuesModel.name
+                    ),
                 ),
                 selectinload(Case.aer_sources).options(
                     load_only(
                         AERSourceModel.id,
                         AERSourceModel.source_id,
-                        AERSourceModel.is_primary_source
+                        AERSourceModel.is_primary_source,
                     ),
                     joinedload(AERSourceModel.source).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
-                    )
+                        LookupValuesModel.id, LookupValuesModel.name
+                    ),
                 ),
                 selectinload(Case.report_duplicate).options(
                     load_only(
@@ -205,29 +200,27 @@ class CaseService:
                         ReportDuplicateModel.mah_identification,
                         ReportDuplicateModel.other_reference_number,
                         ReportDuplicateModel.first_sender_of_case_id,
-                        ReportDuplicateModel.fda_device_reference_numbers
+                        ReportDuplicateModel.fda_device_reference_numbers,
                     ),
                     joinedload(ReportDuplicateModel.first_sender_of_case).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
-                    )
+                        LookupValuesModel.id, LookupValuesModel.name
+                    ),
                 ),
                 selectinload(Case.link_report).options(
                     load_only(
                         LinkReportModel.id,
                         LinkReportModel.link_report_number,
                         LinkReportModel.link_aer_number,
-                        LinkReportModel.reason_for_linking
+                        LinkReportModel.reason_for_linking,
                     ),
                     joinedload(LinkReportModel.reason_for_linking_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
-                    )
+                        LookupValuesModel.id, LookupValuesModel.name
+                    ),
                 ),
                 selectinload(Case.duplicate_source).load_only(
                     DuplicateSourceModel.id,
                     DuplicateSourceModel.duplicate_source,
-                    DuplicateSourceModel.duplicate_number
+                    DuplicateSourceModel.duplicate_number,
                 ),
                 selectinload(Case.case_report_information).options(
                     load_only(
@@ -245,24 +238,20 @@ class CaseService:
                         CaseReportInformationModel.aer_status_id,
                         CaseReportInformationModel.report_for_nullification,
                         CaseReportInformationModel.deletion_status,
-                        CaseReportInformationModel.comment_for_deletion
+                        CaseReportInformationModel.comment_for_deletion,
                     ),
                     joinedload(CaseReportInformationModel.aer_status).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
+                        LookupValuesModel.id, LookupValuesModel.name
                     ),
-                    joinedload(CaseReportInformationModel.report_for_nullification_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
-                    ),
-                    joinedload(CaseReportInformationModel.deletion_status_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
-                    ),
-                    joinedload(CaseReportInformationModel.comment_for_deletion_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
-                    )
+                    joinedload(
+                        CaseReportInformationModel.report_for_nullification_lookup
+                    ).load_only(LookupValuesModel.id, LookupValuesModel.name),
+                    joinedload(
+                        CaseReportInformationModel.deletion_status_lookup
+                    ).load_only(LookupValuesModel.id, LookupValuesModel.name),
+                    joinedload(
+                        CaseReportInformationModel.comment_for_deletion_lookup
+                    ).load_only(LookupValuesModel.id, LookupValuesModel.name),
                 ),
                 selectinload(Case.sender_diagnosis).load_only(
                     SenderDiagnosisModel.id,
@@ -273,18 +262,17 @@ class CaseService:
                     SenderDiagnosisModel.pt_description,
                     SenderDiagnosisModel.primary_soc_code,
                     SenderDiagnosisModel.primary_soc_description,
-                    SenderDiagnosisModel.meddra_version
+                    SenderDiagnosisModel.meddra_version,
                 ),
                 selectinload(Case.sender_comments).options(
                     load_only(
                         SenderCommentsModel.id,
                         SenderCommentsModel.comment_language,
-                        SenderCommentsModel.comment_text
+                        SenderCommentsModel.comment_text,
                     ),
                     joinedload(SenderCommentsModel.comment_language_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name
-                    )
+                        LookupValuesModel.id, LookupValuesModel.name
+                    ),
                 ),
                 selectinload(Case.reporters).options(
                     load_only(
@@ -315,24 +303,20 @@ class CaseService:
                         ReporterInfoModel.spain_state,
                         ReporterInfoModel.country,
                         ReporterInfoModel.sex,
-                        ReporterInfoModel.reporter_type
+                        ReporterInfoModel.reporter_type,
                     ),
                     joinedload(ReporterInfoModel.spain_state_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
+                        LookupValuesModel.id, LookupValuesModel.name
                     ),
                     joinedload(ReporterInfoModel.country_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
+                        LookupValuesModel.id, LookupValuesModel.name
                     ),
                     joinedload(ReporterInfoModel.sex_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
+                        LookupValuesModel.id, LookupValuesModel.name
                     ),
                     joinedload(ReporterInfoModel.reporter_type_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
-                    )
+                        LookupValuesModel.id, LookupValuesModel.name
+                    ),
                 ),
                 selectinload(Case.literatures).load_only(
                     CaseLiteratureModel.id,
@@ -342,7 +326,7 @@ class CaseService:
                     CaseLiteratureModel.edition,
                     CaseLiteratureModel.literature_reference,
                     CaseLiteratureModel.doi_name,
-                    CaseLiteratureModel.page_no
+                    CaseLiteratureModel.page_no,
                 ),
                 selectinload(Case.clinical_study).options(
                     load_only(
@@ -362,40 +346,53 @@ class CaseService:
                         CaseClinicalStudyModel.other_examination_details,
                         CaseClinicalStudyModel.site_no,
                         CaseClinicalStudyModel.randomization_no,
-                        CaseClinicalStudyModel.center_no
+                        CaseClinicalStudyModel.center_no,
                     ),
                     selectinload(CaseClinicalStudyModel.study_registrations).options(
                         load_only(
                             CaseStudyRegistrationModel.id,
                             CaseStudyRegistrationModel.registration_number,
-                            CaseStudyRegistrationModel.country
+                            CaseStudyRegistrationModel.country,
                         ),
                         joinedload(CaseStudyRegistrationModel.country_lookup).load_only(
-                            LookupValuesModel.id,
-                            LookupValuesModel.name,
-                        )
+                            LookupValuesModel.id, LookupValuesModel.name
+                        ),
                     ),
                     joinedload(CaseClinicalStudyModel.code_broken).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
+                        LookupValuesModel.id, LookupValuesModel.name
                     ),
                     joinedload(CaseClinicalStudyModel.study_type_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
+                        LookupValuesModel.id, LookupValuesModel.name
                     ),
                     joinedload(CaseClinicalStudyModel.study_phase_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
+                        LookupValuesModel.id, LookupValuesModel.name
                     ),
                     joinedload(CaseClinicalStudyModel.study_design_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
+                        LookupValuesModel.id, LookupValuesModel.name
                     ),
-                    joinedload(CaseClinicalStudyModel.blinding_technique_lookup).load_only(
-                        LookupValuesModel.id,
-                        LookupValuesModel.name,
-                    )
-                )
+                    joinedload(
+                        CaseClinicalStudyModel.blinding_technique_lookup
+                    ).load_only(LookupValuesModel.id, LookupValuesModel.name),
+                ),
+                selectinload(Case.laboratory_tests).load_only(
+                    LaboratoryModel.id,
+                    LaboratoryModel.test_date,
+                    LaboratoryModel.test_name,
+                    LaboratoryModel.test_result,
+                    LaboratoryModel.test_result_unit_text,
+                    LaboratoryModel.normal_value_high,
+                    LaboratoryModel.normal_value_low,
+                    LaboratoryModel.result_unstructured_data,
+                    LaboratoryModel.comments,
+                    LaboratoryModel.llt_code,
+                    LaboratoryModel.llt_description,
+                    LaboratoryModel.pt_code,
+                    LaboratoryModel.pt_description,
+                    LaboratoryModel.primary_soc_code,
+                    LaboratoryModel.primary_soc_description,
+                    LaboratoryModel.meddra_version,
+                    LaboratoryModel.more_info,
+                ),
             )
             .where(Case.id == case_id)
         )
@@ -975,9 +972,7 @@ class CaseService:
 
         return lookup_value.id if lookup_value else None
 
-    async def _get_lookup_values_by_names(
-        self, names: List[str]
-    ) -> dict[str, str]:
+    async def _get_lookup_values_by_names(self, names: List[str]) -> dict[str, str]:
         """Get multiple lookup values by their names in a single query.
 
         Args:
@@ -993,17 +988,16 @@ class CaseService:
         lookup_values = await self.session.scalars(
             select(LookupValuesModel).where(
                 and_(
-                    func.lower(LookupValuesModel.name).in_([name.lower() for name in names]),
+                    func.lower(LookupValuesModel.name).in_(
+                        [name.lower() for name in names]
+                    ),
                     LookupValuesModel.is_active,
                 )
             )
         )
 
         # Create a case-insensitive mapping of names to IDs
-        return {
-            value.name.lower(): value.id
-            for value in lookup_values
-        }
+        return {value.name.lower(): value.id for value in lookup_values}
 
     async def _get_lookup_values_by_ids(
         self, ids: List[str]
@@ -1022,18 +1016,12 @@ class CaseService:
         # Get all lookup values in a single query
         lookup_values = await self.session.scalars(
             select(LookupValuesModel).where(
-                and_(
-                    LookupValuesModel.id.in_(ids),
-                    LookupValuesModel.is_active,
-                )
+                and_(LookupValuesModel.id.in_(ids), LookupValuesModel.is_active)
             )
         )
 
         # Create mapping of IDs to values
-        return {
-            value.id: value
-            for value in lookup_values
-        }
+        return {value.id: value for value in lookup_values}
 
     async def _get_active_case_number_config(
         self, client_id: str
@@ -1070,7 +1058,7 @@ class CaseService:
         client_id: str,
         mail_date: datetime | None = None,
     ) -> Case:
-        """Create a case from extraction data."""
+        """Create case from extraction data."""
         service = cls(session=session)
 
         # Get active case number configuration
@@ -1107,7 +1095,7 @@ class CaseService:
         # Create case instance
         case = Case(
             client_id=client_id,
-            lastest_recieved_date=latest_received_date,
+            latest_recieved_date=latest_received_date,
             initial_recieved_date=latest_received_date,  # Same as latest received date as specified
             corporate_recieved_date=mail_date,  # Derived from received date as specified
             primary_country_id=primary_country_id,
@@ -1135,10 +1123,9 @@ class CaseService:
                 if link_data.get("reason_for_linking"):
                     # Query lookup value for reason_for_linking
                     reason_for_linking_lookup = await session.execute(
-                        select(LookupValuesModel)
-                        .where(
+                        select(LookupValuesModel).where(
                             LookupValuesModel.value == link_data["reason_for_linking"],
-                            LookupValuesModel.type == "reason_for_linking"
+                            LookupValuesModel.type == "reason_for_linking",
                         )
                     )
                     reason_for_linking_result = reason_for_linking_lookup.scalar()
@@ -1149,7 +1136,7 @@ class CaseService:
                     case_id=case.id,
                     link_report_number=link_data.get("link_report_no"),
                     link_aer_number=link_data.get("link_aer_no"),
-                    reason_for_linking=reason_for_linking_id
+                    reason_for_linking=reason_for_linking_id,
                 )
                 session.add(link_report)
                 await session.flush()
@@ -1162,9 +1149,7 @@ class CaseService:
             case_id=case.id,
             authority_no=case_numbers.get("authority_no"),  # Extracted
             local_reference_number=case_numbers.get("local_reference_no"),  # Extracted
-            other_reference_number=case_numbers.get(
-                "other_refernece_number"
-            )
+            other_reference_number=case_numbers.get("other_refernece_number"),
         )
 
         # Add report duplicate to session
@@ -1206,7 +1191,9 @@ class CaseService:
                 reporter_types.append(reporter_type)
 
         # Get all lookup values in a single query
-        reporter_type_mapping = await service._get_lookup_values_by_names(reporter_types)
+        reporter_type_mapping = await service._get_lookup_values_by_names(
+            reporter_types
+        )
 
         # Handle multiple reporter information entries
         for reporter_data in reporter_info_data:
@@ -1215,21 +1202,27 @@ class CaseService:
 
             # Check if reporter type is in HealthCareProfessionalTypeEnums
             is_health_care_professional = False
-            if reporter_type and reporter_type.upper() in [e.value for e in HealthCareProfessionalTypeEnums]:
+            if reporter_type and reporter_type.upper() in [
+                e.value for e in HealthCareProfessionalTypeEnums
+            ]:
                 is_health_care_professional = True
 
             # Create reporter info entry
             reporter_info = ReporterInfoModel(
                 case_id=case.id,
-                primary_reporter=reporter_data.get("primary_source_for_regulatory_submission", False),
+                primary_reporter=reporter_data.get(
+                    "primary_source_for_regulatory_submission", False
+                ),
                 consent_to_contact=reporter_data.get("consent_to_contact", False),
                 title=reporter_data.get("title"),
                 last_name=reporter_data.get("last_name"),  # Updated field name
                 first_name=reporter_data.get("first_name"),  # Updated field name
-                middle_initial=reporter_data.get("middle_name_initial"),  # Updated field name
+                middle_initial=reporter_data.get(
+                    "middle_name_initial"
+                ),  # Updated field name
                 is_health_care_professional=is_health_care_professional,  # Set based on reporter type check
                 reporter_type=reporter_type_id,
-                country=primary_country_id  # Using the primary_country_id from case
+                country=primary_country_id,  # Using the primary_country_id from case
             )
 
             # Add reporter info to session
@@ -1239,7 +1232,9 @@ class CaseService:
         # Handle literature entries
         literature_data_list = extraction_data.get("literature", [])
         if not isinstance(literature_data_list, list):
-            literature_data_list = [literature_data_list] if literature_data_list else []
+            literature_data_list = (
+                [literature_data_list] if literature_data_list else []
+            )
 
         for literature_data in literature_data_list:
             if isinstance(literature_data, dict):
@@ -1248,11 +1243,11 @@ class CaseService:
                     case_id=case.id,
                     article_title=literature_data.get("article_title"),
                     journal_title=literature_data.get("journal_title"),
-                    publication_date=datetime.strptime(literature_data.get("publication_date"), "%Y-%m-%d").date() if literature_data.get("publication_date") else None,
+                    publication_date=literature_data.get("publication_date"),
                     edition=literature_data.get("edition"),
                     literature_reference=literature_data.get("literature_reference"),
                     doi_name=literature_data.get("doi_name"),
-                    page_no=literature_data.get("page")
+                    page_no=literature_data.get("page"),
                 )
                 session.add(literature)
                 await session.flush()
@@ -1287,6 +1282,72 @@ class CaseService:
                 session.add(study_registration)
                 await session.flush()
 
+        # Handle laboratory tests
+        laboratory_data_list = extraction_data.get("laboratory", [])
+        print(
+            "Raw Laboratory Data from extraction_data:",
+            extraction_data.get("laboratory"),
+        )  # Debug log
+
+        if not isinstance(laboratory_data_list, list):
+            laboratory_data_list = (
+                [laboratory_data_list] if laboratory_data_list else []
+            )
+            print("Converted Laboratory Data List:", laboratory_data_list)  # Debug log
+
+        for lab_data in laboratory_data_list:
+            print("Type of lab_data:", type(lab_data))  # Debug log
+            if isinstance(lab_data, dict):
+                print(
+                    "Processing Lab Data:",
+                    {
+                        "test_name": lab_data.get("test_name"),
+                        "test_result": lab_data.get("test_result"),
+                        "result_unstructured_data": lab_data.get(
+                            "result_unstructured_data"
+                        ),
+                    },
+                )  # Debug log
+
+                laboratory = LaboratoryModel(
+                    case_id=case.id,
+                    test_date=lab_data.get("test_date"),
+                    test_name=lab_data.get("test_name"),
+                    test_result=(
+                        str(lab_data.get("test_result"))
+                        if lab_data.get("test_result") is not None
+                        else None
+                    ),
+                    test_result_unit_text=lab_data.get("result_unit_text"),
+                    normal_value_high=lab_data.get("normal_value_high"),
+                    normal_value_low=lab_data.get("normal_value_low"),
+                    result_unstructured_data=lab_data.get("result_unstructured_data"),
+                    comments=lab_data.get("comments"),
+                )
+
+                print(
+                    "Created Laboratory Model:",
+                    {
+                        "test_name": laboratory.test_name,
+                        "test_result": laboratory.test_result,
+                        "result_unstructured_data": laboratory.result_unstructured_data,
+                    },
+                )  # Debug log
+
+                session.add(laboratory)
+                await session.flush()
+
+                # Verify the data after flush
+                await session.refresh(laboratory)
+                print(
+                    "Laboratory Model after flush:",
+                    {
+                        "test_name": laboratory.test_name,
+                        "test_result": laboratory.test_result,
+                        "result_unstructured_data": laboratory.result_unstructured_data,
+                    },
+                )  # Debug log
+
         return case
 
     async def get_case_details(self, case_id: str) -> CaseDetailsResponse:
@@ -1305,7 +1366,7 @@ class CaseService:
             client=case.client,
             case_version=case.case_version,
             status=case.status,
-            lastest_recieved_date=case.lastest_recieved_date,
+            latest_recieved_date=case.latest_recieved_date,
             initial_recieved_date=case.initial_recieved_date,
             corporate_recieved_date=case.corporate_recieved_date,
             medically_confirmed=case.medically_confirmed,
@@ -1321,14 +1382,18 @@ class CaseService:
             report_source = ReportSourceResponse(
                 type_of_report=case.report_source.type_of_report,
                 report_source=case.report_source.report_source,
-                aer_sources=[
-                    AERSourceResponse(
-                        id=source.id,
-                        is_primary_source=source.is_primary_source,
-                        source=source.source
-                    )
-                    for source in case.aer_sources
-                ] if case.aer_sources else None
+                aer_sources=(
+                    [
+                        AERSourceResponse(
+                            id=source.id,
+                            is_primary_source=source.is_primary_source,
+                            source=source.source,
+                        )
+                        for source in case.aer_sources
+                    ]
+                    if case.aer_sources
+                    else None
+                ),
             )
 
         # Get report duplicate if exists
@@ -1355,10 +1420,14 @@ class CaseService:
                     id=link.id,
                     link_report_number=link.link_report_number,
                     link_aer_number=link.link_aer_number,
-                    reason_for_linking_lookup=LookupValueResponse(
-                        id=link.reason_for_linking_lookup.id,
-                        name=link.reason_for_linking_lookup.name
-                    ) if link.reason_for_linking_lookup else None
+                    reason_for_linking_lookup=(
+                        LookupValueResponse(
+                            id=link.reason_for_linking_lookup.id,
+                            name=link.reason_for_linking_lookup.name,
+                        )
+                        if link.reason_for_linking_lookup
+                        else None
+                    ),
                 )
                 for link in case.link_report
             ]
@@ -1406,7 +1475,7 @@ class CaseService:
                     pt_description=diagnosis.pt_description,
                     primary_soc_code=diagnosis.primary_soc_code,
                     primary_soc_description=diagnosis.primary_soc_description,
-                    meddra_version=diagnosis.meddra_version
+                    meddra_version=diagnosis.meddra_version,
                 )
                 for diagnosis in case.sender_diagnosis
             ]
@@ -1417,10 +1486,14 @@ class CaseService:
             sender_comments = [
                 SenderCommentsResponse(
                     id=comment.id,
-                    comment_language=LookupValueResponse(
-                        id=comment.comment_language_lookup.id,
-                        name=comment.comment_language_lookup.name
-                    ) if comment.comment_language_lookup else None,
+                    comment_language=(
+                        LookupValueResponse(
+                            id=comment.comment_language_lookup.id,
+                            name=comment.comment_language_lookup.name,
+                        )
+                        if comment.comment_language_lookup
+                        else None
+                    ),
                     comment_text=comment.comment_text,
                 )
                 for comment in case.sender_comments
@@ -1474,7 +1547,7 @@ class CaseService:
                     edition=lit.edition,
                     literature_reference=lit.literature_reference,
                     doi_name=lit.doi_name,
-                    page_no=lit.page_no
+                    page_no=lit.page_no,
                 )
                 for lit in case.literatures
             ]
@@ -1501,15 +1574,62 @@ class CaseService:
                 study_phase_lookup=case.clinical_study.study_phase_lookup,
                 study_design_lookup=case.clinical_study.study_design_lookup,
                 blinding_technique_lookup=case.clinical_study.blinding_technique_lookup,
-                study_registrations=[
-                    CaseStudyRegistrationResponse(
-                        id=reg.id,
-                        registration_number=reg.registration_number,
-                        country=reg.country_lookup
-                    )
-                    for reg in case.clinical_study.study_registrations
-                ] if case.clinical_study.study_registrations else None
+                study_registrations=(
+                    [
+                        CaseStudyRegistrationResponse(
+                            id=reg.id,
+                            registration_number=reg.registration_number,
+                            country=reg.country_lookup,
+                        )
+                        for reg in case.clinical_study.study_registrations
+                    ]
+                    if case.clinical_study.study_registrations
+                    else None
+                ),
             )
+
+        # Build laboratory tests response
+        laboratory_tests = None
+        if case.laboratory_tests:
+            laboratory_tests = [
+                LaboratoryResponse(
+                    id=lab.id,
+                    test_date=lab.test_date,
+                    test_name=lab.test_name,
+                    test_result=lab.test_result,
+                    test_result_unit=(
+                        LookupValueResponse(
+                            id=lab.test_result_unit_lookup.id,
+                            name=lab.test_result_unit_lookup.name,
+                        )
+                        if lab.test_result_unit_lookup
+                        else None
+                    ),
+                    test_result_unit_text=lab.test_result_unit_text,
+                    normal_value_high=lab.normal_value_high,
+                    normal_value_low=lab.normal_value_low,
+                    test_result_code=(
+                        LookupValueResponse(
+                            id=lab.test_result_code_lookup.id,
+                            name=lab.test_result_code_lookup.name,
+                        )
+                        if lab.test_result_code_lookup
+                        else None
+                    ),
+                    result_unstructured_data=lab.result_unstructured_data,
+                    more_info=lab.more_info,
+                    comments=lab.comments,
+                    # MedDRA fields
+                    llt_code=lab.llt_code,
+                    llt_description=lab.llt_description,
+                    pt_code=lab.pt_code,
+                    pt_description=lab.pt_description,
+                    primary_soc_code=lab.primary_soc_code,
+                    primary_soc_description=lab.primary_soc_description,
+                    meddra_version=lab.meddra_version,
+                )
+                for lab in case.laboratory_tests
+            ]
 
         # Create case details
         case_details = CaseDetails(
@@ -1529,7 +1649,8 @@ class CaseService:
             case_details=case_details,
             reporter_info=reporter_info,
             literatures=literatures,
-            clinical_study=clinical_study
+            clinical_study=clinical_study,
+            laboratory_tests=laboratory_tests,
         )
 
     async def _update_admin_info(self, case: Case, admin_info: Any) -> None:
@@ -1553,7 +1674,9 @@ class CaseService:
         for field, value in update_data_dict.items():
             setattr(case, field, value)
 
-    async def _update_link_report(self, case: Case, link_report_data: list[Any] | None) -> None:
+    async def _update_link_report(
+        self, case: Case, link_report_data: list[Any] | None
+    ) -> None:
         """Update link report section of the case."""
         if not link_report_data:
             return
@@ -1567,15 +1690,16 @@ class CaseService:
             link_report_id = update_data_dict.pop("id", None)
 
             if reason_for_linking := update_data_dict.get("reason_for_linking"):
-                    reason_for_linking_lookup = await self.session.execute(
-                        select(LookupValuesModel)
-                        .where(
-                            LookupValuesModel.id == reason_for_linking,
-                        )
+                reason_for_linking_lookup = await self.session.execute(
+                    select(LookupValuesModel).where(
+                        LookupValuesModel.id == reason_for_linking
                     )
-                    reason_for_linking_result = reason_for_linking_lookup.scalar()
-                    if not reason_for_linking_result:
-                        raise ValueError(f"Invalid reason_for_linking lookup value: {reason_for_linking}")
+                )
+                reason_for_linking_result = reason_for_linking_lookup.scalar()
+                if not reason_for_linking_result:
+                    raise ValueError(
+                        f"Invalid reason_for_linking lookup value: {reason_for_linking}"
+                    )
 
             if link_report_id:
                 # Update existing link report
@@ -1586,9 +1710,7 @@ class CaseService:
                     received_ids.add(link_report_id)
             else:
                 # Create new link report
-                new_link_report = LinkReportModel(
-                    case_id=case.id, **update_data_dict
-                )
+                new_link_report = LinkReportModel(case_id=case.id, **update_data_dict)
                 self.session.add(new_link_report)
 
         # Delete link reports that weren't in the request
@@ -1596,7 +1718,9 @@ class CaseService:
             if link_report_id not in received_ids:
                 await self.session.delete(link_report)
 
-    async def _update_sender_diagnosis(self, case: Case, sender_diagnosis_data: list[Any] | None) -> None:
+    async def _update_sender_diagnosis(
+        self, case: Case, sender_diagnosis_data: list[Any] | None
+    ) -> None:
         """Update sender diagnosis section of the case."""
         if not sender_diagnosis_data:
             return
@@ -1628,7 +1752,9 @@ class CaseService:
             if diagnosis_id not in received_ids:
                 await self.session.delete(diagnosis)
 
-    async def _update_sender_comments(self, case: Case, sender_comments_data: list[Any] | None) -> None:
+    async def _update_sender_comments(
+        self, case: Case, sender_comments_data: list[Any] | None
+    ) -> None:
         """Update sender comments section of the case."""
         if not sender_comments_data:
             return
@@ -1650,9 +1776,7 @@ class CaseService:
                     received_ids.add(comment_id)
             else:
                 # Create new sender comment
-                new_comment = SenderCommentsModel(
-                    case_id=case.id, **update_data_dict
-                )
+                new_comment = SenderCommentsModel(case_id=case.id, **update_data_dict)
                 self.session.add(new_comment)
 
         # Delete comments that weren't in the request
@@ -1660,7 +1784,9 @@ class CaseService:
             if comment_id not in received_ids:
                 await self.session.delete(comment)
 
-    async def _update_duplicate_source(self, case: Case, duplicate_source_data: Any | None) -> None:
+    async def _update_duplicate_source(
+        self, case: Case, duplicate_source_data: Any | None
+    ) -> None:
         """Update duplicate source section of the case."""
         if not duplicate_source_data:
             return
@@ -1692,7 +1818,9 @@ class CaseService:
             if duplicate_source_id not in received_ids:
                 await self.session.delete(duplicate_source)
 
-    async def _update_report_duplicate(self, case: Case, report_duplicate_data: Any | None) -> None:
+    async def _update_report_duplicate(
+        self, case: Case, report_duplicate_data: Any | None
+    ) -> None:
         """Update report duplicate section of the case."""
         if not report_duplicate_data:
             return
@@ -1711,12 +1839,12 @@ class CaseService:
                 setattr(case.report_duplicate, field, value)
         else:
             # Create new report duplicate if it doesn't exist
-            report_duplicate = ReportDuplicateModel(
-                case_id=case.id, **update_data_dict
-            )
+            report_duplicate = ReportDuplicateModel(case_id=case.id, **update_data_dict)
             self.session.add(report_duplicate)
 
-    async def _update_case_report_information(self, case: Case, case_report_info_data: Any | None) -> None:
+    async def _update_case_report_information(
+        self, case: Case, case_report_info_data: Any | None
+    ) -> None:
         """Update case report information section of the case."""
         if not case_report_info_data:
             return
@@ -1726,7 +1854,9 @@ class CaseService:
         # Validate lookup value IDs if provided
         lookup_fields = {
             "aer_status_id": update_data_dict.get("aer_status_id"),
-            "report_for_nullification": update_data_dict.get("report_for_nullification"),
+            "report_for_nullification": update_data_dict.get(
+                "report_for_nullification"
+            ),
             "deletion_status": update_data_dict.get("deletion_status"),
             "comment_for_deletion": update_data_dict.get("comment_for_deletion"),
         }
@@ -1748,16 +1878,18 @@ class CaseService:
             self.session.add(new_report_info)
             await self.session.flush()
 
-    async def _update_report_source(self, case: Case, report_source_data: Any | None) -> None:
+    async def _update_report_source(
+        self, case: Case, report_source_data: Any | None
+    ) -> None:
         """Update report source section of the case."""
         if not report_source_data:
             return
 
         update_data_dict = report_source_data.model_dump(exclude_unset=True)
-        
+
         # Handle AER sources if provided
         aer_sources = update_data_dict.pop("aer_sources", None)
-        
+
         # Validate lookup value IDs if provided
         lookup_fields = {
             "type_of_report_id": update_data_dict.get("type_of_report_id"),
@@ -1773,9 +1905,7 @@ class CaseService:
             for field, value in update_data_dict.items():
                 setattr(case.report_source, field, value)
         else:
-            new_report_source = ReportSourceModel(
-                case_id=case.id, **update_data_dict
-            )
+            new_report_source = ReportSourceModel(case_id=case.id, **update_data_dict)
             self.session.add(new_report_source)
             await self.session.flush()
 
@@ -1791,12 +1921,16 @@ class CaseService:
             source_ids = []
             seen_source_ids = set()
             for source_data in aer_sources:
-                source_data_dict = source_data if isinstance(source_data, dict) else source_data.model_dump()
+                source_data_dict = (
+                    source_data
+                    if isinstance(source_data, dict)
+                    else source_data.model_dump()
+                )
                 source_id = source_data_dict.get("source_id")
-                
+
                 if source_id in seen_source_ids:
                     raise InvalidRequestException(messages.DUPLICATE_SOURCE_ID)
-                
+
                 if source_id:
                     source_ids.append(source_id)
                     seen_source_ids.add(source_id)
@@ -1806,7 +1940,11 @@ class CaseService:
 
             # Create new AER sources
             for source_data in aer_sources:
-                source_data_dict = source_data if isinstance(source_data, dict) else source_data.model_dump()
+                source_data_dict = (
+                    source_data
+                    if isinstance(source_data, dict)
+                    else source_data.model_dump()
+                )
                 source_id = source_data_dict["source_id"]
 
                 if source_id not in source_mapping:
@@ -1818,13 +1956,15 @@ class CaseService:
                 new_source = AERSourceModel(
                     case_id=case.id,
                     source_id=source_id,
-                    is_primary_source=source_data_dict.get("is_primary_source", False)
+                    is_primary_source=source_data_dict.get("is_primary_source", False),
                 )
                 self.session.add(new_source)
 
             await self.session.flush()
 
-    async def _update_reporter_info(self, case: Case, reporter_info_data: list[Any] | None) -> None:
+    async def _update_reporter_info(
+        self, case: Case, reporter_info_data: list[Any] | None
+    ) -> None:
         """Update reporter info section of the case."""
         if not reporter_info_data:
             return
@@ -1858,9 +1998,7 @@ class CaseService:
                     received_ids.add(reporter_id)
             else:
                 # Create new reporter
-                new_reporter = ReporterInfoModel(
-                    case_id=case.id, **update_data_dict
-                )
+                new_reporter = ReporterInfoModel(case_id=case.id, **update_data_dict)
                 self.session.add(new_reporter)
 
         # Delete reporters that weren't in the request
@@ -1868,9 +2006,13 @@ class CaseService:
             if reporter_id not in received_ids:
                 await self.session.delete(reporter)
 
-    async def _update_literature(self, case: Case, literature_data: list[Any] | None) -> None:
+    async def _update_literature(
+        self, case: Case, literature_data: list[Any] | None
+    ) -> None:
         """Update literature section of the case."""
-        if literature_data is None:  # Check for None specifically as empty list is valid
+        if (
+            literature_data is None
+        ):  # Check for None specifically as empty list is valid
             return
 
         # Create a map of existing literature entries by ID
@@ -1910,7 +2052,9 @@ class CaseService:
             if literature_id not in received_ids:
                 await self.session.delete(literature)
 
-    async def _update_clinical_study(self, case: Case, clinical_study_data: Any | None) -> None:
+    async def _update_clinical_study(
+        self, case: Case, clinical_study_data: Any | None
+    ) -> None:
         """Update clinical study section of the case."""
         if clinical_study_data is None:
             return
@@ -1937,10 +2081,7 @@ class CaseService:
         else:
             # Create new clinical study
             is_new_study = True
-            clinical_study = CaseClinicalStudyModel(
-                case_id=case.id,
-                **study_data
-            )
+            clinical_study = CaseClinicalStudyModel(case_id=case.id, **study_data)
             self.session.add(clinical_study)
             await self.session.flush()
 
@@ -1948,11 +2089,17 @@ class CaseService:
         if study_registrations is not None and clinical_study:
             if not is_new_study:
                 # For existing study, handle updates and deletions
-                existing_registrations = {reg.id: reg for reg in clinical_study.study_registrations}
+                existing_registrations = {
+                    reg.id: reg for reg in clinical_study.study_registrations
+                }
                 received_ids = set()
 
                 for registration_update in study_registrations:
-                    reg_data = registration_update.model_dump() if hasattr(registration_update, 'model_dump') else registration_update
+                    reg_data = (
+                        registration_update.model_dump()
+                        if hasattr(registration_update, "model_dump")
+                        else registration_update
+                    )
                     reg_id = reg_data.pop("id", None)
 
                     if reg_id:
@@ -1965,8 +2112,7 @@ class CaseService:
                     else:
                         # Create new registration
                         new_registration = CaseStudyRegistrationModel(
-                            clinical_study_id=clinical_study.id,
-                            **reg_data
+                            clinical_study_id=clinical_study.id, **reg_data
                         )
                         self.session.add(new_registration)
 
@@ -1977,15 +2123,62 @@ class CaseService:
             else:
                 # For new study, just create all registrations
                 for registration_data in study_registrations:
-                    reg_data = registration_data.model_dump() if hasattr(registration_data, 'model_dump') else registration_data
-                    reg_data.pop("id", None)  # Remove id if present for new registrations
+                    reg_data = (
+                        registration_data.model_dump()
+                        if hasattr(registration_data, "model_dump")
+                        else registration_data
+                    )
+                    reg_data.pop(
+                        "id", None
+                    )  # Remove id if present for new registrations
                     new_registration = CaseStudyRegistrationModel(
-                        clinical_study_id=clinical_study.id,
-                        **reg_data
+                        clinical_study_id=clinical_study.id, **reg_data
                     )
                     self.session.add(new_registration)
 
             await self.session.flush()
+
+    async def _update_laboratory_tests(
+        self, case: Case, laboratory_tests_data: list[Any] | None
+    ) -> None:
+        """Update laboratory tests section of the case."""
+        if not laboratory_tests_data:
+            return
+
+        # Create a map of existing laboratory tests by ID
+        existing_tests = {test.id: test for test in case.laboratory_tests}
+        received_ids = set()
+
+        for test_update in laboratory_tests_data:
+            update_data_dict = test_update.model_dump(exclude_unset=True)
+            test_id = update_data_dict.pop("id", None)
+
+            # Validate lookup value IDs if provided
+            lookup_fields = {
+                "test_result_unit": update_data_dict.get("test_result_unit"),
+                "test_result_code": update_data_dict.get("test_result_code"),
+            }
+            # Filter out None values and validate
+            lookup_fields = {k: v for k, v in lookup_fields.items() if v is not None}
+            if lookup_fields:
+                await self._validate_lookup_values(lookup_fields)
+
+            if test_id:
+                # Update existing laboratory test
+                if test_id in existing_tests:
+                    test = existing_tests[test_id]
+                    for field, value in update_data_dict.items():
+                        setattr(test, field, value)
+                    received_ids.add(test_id)
+            else:
+                # Create new laboratory test
+                new_test = LaboratoryModel(case_id=case.id, **update_data_dict)
+                self.session.add(new_test)
+
+        # Delete laboratory tests that weren't in the request
+        for test_id, test in existing_tests.items():
+            if test_id not in received_ids:
+                await self.session.delete(test)
 
     async def update_case_details(
         self, case_id: str, update_data: CaseDetailsUpdate
@@ -2007,27 +2200,42 @@ class CaseService:
 
         # Handle sender diagnosis updates
         if update_data.case_details and update_data.case_details.sender_diagnosis:
-            await self._update_sender_diagnosis(case, update_data.case_details.sender_diagnosis)
+            await self._update_sender_diagnosis(
+                case, update_data.case_details.sender_diagnosis
+            )
 
         # Handle sender comments updates
         if update_data.case_details and update_data.case_details.sender_comments:
-            await self._update_sender_comments(case, update_data.case_details.sender_comments)
+            await self._update_sender_comments(
+                case, update_data.case_details.sender_comments
+            )
 
         # Handle duplicate source updates
         if update_data.case_details and update_data.case_details.duplicate_source:
-            await self._update_duplicate_source(case, update_data.case_details.duplicate_source)
+            await self._update_duplicate_source(
+                case, update_data.case_details.duplicate_source
+            )
 
         # Handle report duplicate updates
         if update_data.case_details and update_data.case_details.report_duplicate:
-            await self._update_report_duplicate(case, update_data.case_details.report_duplicate)
+            await self._update_report_duplicate(
+                case, update_data.case_details.report_duplicate
+            )
 
         # Handle case report information updates
-        if update_data.case_details and update_data.case_details.case_report_information:
-            await self._update_case_report_information(case, update_data.case_details.case_report_information)
+        if (
+            update_data.case_details
+            and update_data.case_details.case_report_information
+        ):
+            await self._update_case_report_information(
+                case, update_data.case_details.case_report_information
+            )
 
         # Handle report source updates
         if update_data.case_details and update_data.case_details.report_source:
-            await self._update_report_source(case, update_data.case_details.report_source)
+            await self._update_report_source(
+                case, update_data.case_details.report_source
+            )
 
         # Handle reporter info updates
         if update_data.reporter_info:
@@ -2040,6 +2248,10 @@ class CaseService:
         # Handle clinical study updates
         if update_data.clinical_study is not None:
             await self._update_clinical_study(case, update_data.clinical_study)
+
+        # Handle laboratory tests updates
+        if update_data.laboratory_tests is not None:
+            await self._update_laboratory_tests(case, update_data.laboratory_tests)
 
         await self.session.flush()
         return SuccessResponse(message=CASE_DETAILS_UPDATED_SUCCESSFULLY)

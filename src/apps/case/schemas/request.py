@@ -1,4 +1,4 @@
-from datetime import datetime, date
+from datetime import date, datetime
 from typing import Any, List, Optional
 
 from pydantic import Field, field_validator
@@ -10,16 +10,16 @@ from apps.case.exceptions import (
     InvalidULIDFormatError,
     MultipleSequenceTypesError,
 )
+from apps.case.types.common_types import ReporterTypeEnums
 from apps.case.types.component_types import ComponentType
 from apps.document_intake.models.document_intake import (
     DocumentIntakeSource,
     DocumentIntakeStatus,
 )
+from apps.master_modules.exception import InvalidRequestException
 from constants import messages
 from core.types import DocumentType
 from core.utils.schema import CamelCaseModel
-from apps.case.types.common_types import ReporterTypeEnums
-from apps.master_modules.exception import InvalidRequestException
 
 
 class CaseIntakeHistoryFilter(CamelCaseModel):
@@ -214,6 +214,7 @@ class AdminInfoUpdate(CamelCaseModel):
                 raise InvalidULIDFormatError
         return v
 
+
 class AERSourceUpdate(CamelCaseModel):
     """Schema for creating AER source."""
 
@@ -376,7 +377,6 @@ class ReporterInfoUpdate(CamelCaseModel):
     email: Optional[str] = None
     spain_state: Optional[str] = None
     country: Optional[str] = None
-    
 
     @field_validator("id", "spain_state", "country", "sex", "reporter_type")
     @classmethod
@@ -504,16 +504,48 @@ class CaseClinicalStudyUpdate(CamelCaseModel):
     study_registrations: Optional[List[CaseStudyRegistrationUpdate]] = None
 
 
-class CaseDetailsUpdate(CamelCaseModel):
-    """Schema for updating case details."""
+class LaboratoryUpdate(CamelCaseModel):
+    """Schema for updating laboratory test section."""
 
-    case_details: Optional[CaseDetailsUpdateData] = None
-    reporter_info: Optional[List[ReporterInfoUpdate]] = Field(
-        None, description="Reporter information updates"
-    )
-    literatures: Optional[List[CaseLiteratureUpdate]] = Field(
-        None, description="Literature updates"
-    )
-    clinical_study: Optional[CaseClinicalStudyUpdate] = Field(
-        None, description="Clinical study update"
-    )
+    id: Optional[str] = None  # For updating existing entries
+    test_date: Optional[str] = None
+    test_name: Optional[str] = None
+    test_result: Optional[str] = None
+    test_result_unit: Optional[str] = None
+    test_result_unit_text: Optional[str] = None
+    normal_value_high: Optional[str] = None
+    normal_value_low: Optional[str] = None
+    test_result_code: Optional[str] = None
+    result_unstructured_data: Optional[str] = None
+    more_info: Optional[bool] = None
+    comments: Optional[str] = None
+
+    # MedDRA fields
+    llt_code: Optional[str] = None
+    llt_description: Optional[str] = None
+    pt_code: Optional[str] = None
+    pt_description: Optional[str] = None
+    primary_soc_code: Optional[str] = None
+    primary_soc_description: Optional[str] = None
+    meddra_version: Optional[str] = None
+
+    @field_validator("id", "test_result_unit", "test_result_code")
+    @classmethod
+    def validate_ulid(cls, v: Optional[str]) -> Optional[str]:
+        """Validate ULID format for ID and lookup fields if provided."""
+        if v is not None:
+            try:
+                ULID.from_str(v)
+            except ValueError:
+                raise ValueError("Invalid ULID format")
+        return v
+
+
+class CaseDetailsUpdate(CamelCaseModel):
+    """Schema for case details update."""
+
+    case_details: Optional[CaseDetailsData] = None
+    reporter_info: Optional[List[ReporterInfoUpdate]] = None
+    literatures: Optional[List[CaseLiteratureUpdate]] = None
+    clinical_study: Optional[CaseClinicalStudyUpdate] = None
+    laboratory_tests: Optional[List[LaboratoryUpdate]] = None

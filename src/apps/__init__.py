@@ -11,19 +11,20 @@ from apps.ai_extraction.models import (
 )
 from apps.case.models import (
     Case,
+    CaseClinicalStudyModel,
+    CaseLiteratureModel,
     CaseNumberComponent,
     CaseNumberConfiguration,
     CaseReportInformationModel,
     CaseSequenceTracker,
+    CaseStudyRegistrationModel,
     DuplicateSourceModel,
+    LaboratoryModel,
     LinkReportModel,
     ReportDuplicateModel,
     ReportSourceModel,
     SenderCommentsModel,
     SenderDiagnosisModel,
-    CaseClinicalStudyModel,
-    CaseStudyRegistrationModel,
-    CaseLiteratureModel,
 )
 from apps.case.models.reporter_info import ReporterInfoModel
 from apps.clients.models.clients import Clients
@@ -96,4 +97,5 @@ __all__ = [
     "CaseClinicalStudyModel",
     "CaseStudyRegistrationModel",
     "CaseLiteratureModel",
+    "LaboratoryModel",
 ]

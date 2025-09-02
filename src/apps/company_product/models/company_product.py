@@ -118,8 +118,16 @@ class CompanyProductActiveSubstanceLink(
     )
 
     # optional relationships (not required, but handy)
-    company_product = relationship("CompanyProduct", lazy="raise_on_sql")
-    active_substance = relationship("ActiveSubstance", lazy="raise_on_sql")
+    company_product = relationship(
+        "CompanyProduct",
+        lazy="raise_on_sql",
+        overlaps="active_substances,company_products",
+    )
+    active_substance = relationship(
+        "ActiveSubstance",
+        lazy="raise_on_sql",
+        overlaps="active_substances,company_products",
+    )
 
     __table_args__ = (
         UniqueConstraint(
