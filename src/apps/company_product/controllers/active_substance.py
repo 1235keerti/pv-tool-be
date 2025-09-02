@@ -313,7 +313,9 @@ async def update_active_substance_status(
     existing_active_substance = await service.get_active_substance_by_id(
         active_substance_id, client_id=user.get("client_id")
     )
-    old_data = {"is_active": existing_active_substance.is_active}
+    old_data = {
+        "is_active": "Active" if existing_active_substance.is_active else "Inactive"
+    }
 
     result = await service.update_active_substance_status(
         active_substance_id=active_substance_id, user_id=user.get("user").id
@@ -328,7 +330,11 @@ async def update_active_substance_status(
             session_record_name=existing_active_substance.slug,
             module_name=AuditLogModule.ACTIVE_SUBSTANCE,
             old_data=old_data,
-            new_data={"is_active": not old_data.get("is_active", False)},
+            new_data={
+                "is_active": (
+                    "Inactive" if existing_active_substance.is_active else "Active"
+                )
+            },
             reason=STATUS_CHANGED_REASON,
             record_name=existing_active_substance.slug,
         )

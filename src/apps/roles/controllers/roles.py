@@ -339,7 +339,7 @@ async def change_role_status(
     # Get existing role data for audit comparison
     existing_role = await service.get_role_by_id(role_id=role_id)
     if existing_role:
-        old_data = {"is_active": existing_role.is_active}
+        old_data = {"is_active": "Active" if existing_role.is_active else "Inactive"}
         record_name = existing_role.name
     else:
         old_data = {}
@@ -359,7 +359,7 @@ async def change_role_status(
             session_record_name=record_name,
             module_name=AuditLogModule.ROLE,
             old_data=old_data,
-            new_data={"is_active": not old_data.get("is_active", False)},
+            new_data={"is_active": "InActive" if existing_role.is_active else "Active"},
             reason=STATUS_CHANGED_REASON,
             record_name=record_name,
         )

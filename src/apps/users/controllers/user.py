@@ -483,7 +483,7 @@ async def change_user_status(
     existing_user = await service.get_user_by_id(
         client_id=user.get("client_id"), user_id=user_id
     )
-    old_data = {"is_active": existing_user.is_active}
+    old_data = {"is_active": "Active" if existing_user.is_active else "Inactive"}
 
     result = await service.change_user_status(
         user_id=user_id, current_user_id=user.get("user").id
@@ -498,10 +498,7 @@ async def change_user_status(
             session_record_name=existing_user.email,
             module_name=AuditLogModule.USERS,
             old_data=old_data,
-            new_data={
-                "is_active": not old_data.get("is_active", False),
-                "reason": STATUS_CHANGED_REASON,
-            },
+            new_data={"is_active": "Inactive" if existing_user.is_active else "Active"},
             reason=STATUS_CHANGED_REASON,
             record_name=existing_user.email,
         )
