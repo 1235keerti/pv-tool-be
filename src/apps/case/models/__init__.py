@@ -10,9 +10,11 @@ from apps.case.models.case import (
     ReportSourceModel,
     SenderCommentsModel,
     SenderDiagnosisModel,
+    AERSourceModel
 )
 from apps.case.models.reporter_info import ReporterInfoModel
-
+from apps.case.models.literature import CaseLiteratureModel
+from apps.case.models.clinical_study import CaseClinicalStudyModel, CaseStudyRegistrationModel
 __all__ = [
     "Case",
     "LinkReportModel",
@@ -26,4 +28,8 @@ __all__ = [
     "ReportDuplicateModel",
     "CaseReportInformationModel",
     "ReporterInfoModel",
+    "CaseLiteratureModel",
+    "CaseClinicalStudyModel",
+    "CaseStudyRegistrationModel",
+    "AERSourceModel"
 ]

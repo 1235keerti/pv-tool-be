@@ -21,6 +21,9 @@ from apps.case.models import (
     ReportSourceModel,
     SenderCommentsModel,
     SenderDiagnosisModel,
+    CaseClinicalStudyModel,
+    CaseStudyRegistrationModel,
+    CaseLiteratureModel,
 )
 from apps.case.models.reporter_info import ReporterInfoModel
 from apps.clients.models.clients import Clients
@@ -90,4 +93,7 @@ __all__ = [
     "ActiveSubstance",
     "CompanyProductActiveSubstanceLink",
     "ReporterInfoModel",
+    "CaseClinicalStudyModel",
+    "CaseStudyRegistrationModel",
+    "CaseLiteratureModel",
 ]

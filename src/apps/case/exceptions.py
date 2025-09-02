@@ -60,3 +60,9 @@ class LookupValueNotFoundException(NotFoundError):
     """Exception raised when a lookup value is not found."""
 
     message = messages.LOOKUP_VALUE_NOT_FOUND
+
+
+class InvalidULIDFormatError(BadRequestError):
+    """Exception raised when a ULID format is invalid."""
+
+    message = messages.INVALID_ULID_FORMAT

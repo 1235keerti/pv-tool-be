@@ -1,10 +1,12 @@
+"""Case service module."""
+
 from datetime import datetime
-from typing import Annotated, List, Optional, Union
+from typing import Annotated, List, Optional, Union, Any
 
 from fastapi import Depends
-from sqlalchemy import and_, delete, func, select, update
+from sqlalchemy import Select, and_, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only, selectinload
+from sqlalchemy.orm import joinedload, load_only, selectinload
 
 from apps.case.constants.messages import CASE_DETAILS_UPDATED_SUCCESSFULLY
 from apps.case.exceptions import (
@@ -15,7 +17,7 @@ from apps.case.exceptions import (
     LookupValueNotFoundException,
     NoActiveConfigurationError,
 )
-from apps.case.models.case import (
+from apps.case.models import (
     Case,
     CaseNumberComponent,
     CaseNumberConfiguration,
@@ -27,7 +29,12 @@ from apps.case.models.case import (
     ReportSourceModel,
     SenderCommentsModel,
     SenderDiagnosisModel,
+    AERSourceModel,
+    CaseLiteratureModel,
+    CaseClinicalStudyModel,
+    CaseStudyRegistrationModel
 )
+from apps.case.models.reporter_info import ReporterInfoModel
 from apps.case.schemas.request import (
     CaseCreate,
     CaseDetailsUpdate,
@@ -37,6 +44,7 @@ from apps.case.schemas.request import (
 )
 from apps.case.schemas.response import (
     AdminInfoResponse,
+    CaseDetails,
     CaseDetailsResponse,
     CaseIntakeHistoryItem,
     CaseReportInformationResponse,
@@ -46,12 +54,18 @@ from apps.case.schemas.response import (
     ReportSourceResponse,
     SenderCommentsResponse,
     SenderDiagnosisResponse,
+    ReporterInfoResponse,
+    AERSourceResponse,
+    CaseLiteratureResponse,
+    CaseClinicalStudyResponse,
+    CaseStudyRegistrationResponse,
+    LookupValueResponse
 )
 from apps.case.types.component_types import ComponentType
+from apps.case.types.common_types import HealthCareProfessionalTypeEnums
 from apps.clients.models.clients import Clients
 from apps.document_intake.models.document_intake import DocumentIntakeHistory
 from apps.master_modules.models.setup import LookupValuesModel
-from apps.meddra.model.meddra import MeddraTermModel
 from core.db import db_session
 from core.utils.pagination import (
     PaginatedResponse,
@@ -59,6 +73,8 @@ from core.utils.pagination import (
     PaginationQueryBuilder,
 )
 from core.utils.schema import SuccessResponse
+from apps.master_modules.exception import InvalidRequestException
+from apps.case.constants import messages
 
 
 def _get_component_signature(
@@ -111,6 +127,278 @@ class CaseService:
     def __init__(self, session: Annotated[AsyncSession, Depends(db_session)]):
         """Initialize the CaseService with a database session"""
         self.session = session
+
+    def _build_case_query(self, case_id: str) -> Select:
+        """Build optimized query for fetching case with all necessary relationships."""
+        return (
+            select(Case)
+            .options(
+                # Load only required base case fields
+                load_only(
+                    Case.id,
+                    Case.case_number,
+                    Case.case_version,
+                    Case.status,
+                    Case.lastest_recieved_date,
+                    Case.initial_recieved_date,
+                    Case.corporate_recieved_date,
+                    Case.medically_confirmed,
+                    Case.primary_country_id,
+                    Case.country_of_detection_id,
+                    Case.locally_expedited,
+                    Case.case_classification
+                ),
+                # Load basic relationships with their essential fields
+                joinedload(Case.client).load_only(Clients.id, Clients.name),
+                # Group all case-level lookup relationships (many:1)
+                joinedload(Case.primary_country).load_only(
+                    LookupValuesModel.id,
+                    LookupValuesModel.name,
+                ),
+                joinedload(Case.country_of_detection).load_only(
+                    LookupValuesModel.id,
+                    LookupValuesModel.name,
+                ),
+                joinedload(Case.locally_expedited_lookup).load_only(
+                    LookupValuesModel.id,
+                    LookupValuesModel.name,
+                ),
+                joinedload(Case.case_classification_lookup).load_only(
+                    LookupValuesModel.id,
+                    LookupValuesModel.name,
+                ),
+                # Load 1:many relationships with separate queries
+                selectinload(Case.report_source).options(
+                    load_only(
+                        ReportSourceModel.id,
+                        ReportSourceModel.type_of_report_id,
+                        ReportSourceModel.report_source_id
+                    ),
+                    joinedload(ReportSourceModel.type_of_report).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(ReportSourceModel.report_source).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    )
+                ),
+                selectinload(Case.aer_sources).options(
+                    load_only(
+                        AERSourceModel.id,
+                        AERSourceModel.source_id,
+                        AERSourceModel.is_primary_source
+                    ),
+                    joinedload(AERSourceModel.source).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    )
+                ),
+                selectinload(Case.report_duplicate).options(
+                    load_only(
+                        ReportDuplicateModel.id,
+                        ReportDuplicateModel.previously_reported,
+                        ReportDuplicateModel.safety_report_id,
+                        ReportDuplicateModel.authority_no,
+                        ReportDuplicateModel.company_no,
+                        ReportDuplicateModel.local_reference_number,
+                        ReportDuplicateModel.mah_identification,
+                        ReportDuplicateModel.other_reference_number,
+                        ReportDuplicateModel.first_sender_of_case_id,
+                        ReportDuplicateModel.fda_device_reference_numbers
+                    ),
+                    joinedload(ReportDuplicateModel.first_sender_of_case).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    )
+                ),
+                selectinload(Case.link_report).options(
+                    load_only(
+                        LinkReportModel.id,
+                        LinkReportModel.link_report_number,
+                        LinkReportModel.link_aer_number,
+                        LinkReportModel.reason_for_linking
+                    ),
+                    joinedload(LinkReportModel.reason_for_linking_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    )
+                ),
+                selectinload(Case.duplicate_source).load_only(
+                    DuplicateSourceModel.id,
+                    DuplicateSourceModel.duplicate_source,
+                    DuplicateSourceModel.duplicate_number
+                ),
+                selectinload(Case.case_report_information).options(
+                    load_only(
+                        CaseReportInformationModel.id,
+                        CaseReportInformationModel.invalid_case,
+                        CaseReportInformationModel.comment_for_invalid_case,
+                        CaseReportInformationModel.comment_for_invalid_text,
+                        CaseReportInformationModel.aer_lock_status,
+                        CaseReportInformationModel.case_locked_by,
+                        CaseReportInformationModel.locked_reason,
+                        CaseReportInformationModel.additional_documents,
+                        CaseReportInformationModel.reason_for_nullification,
+                        CaseReportInformationModel.deletion_status,
+                        CaseReportInformationModel.comment_for_deletion,
+                        CaseReportInformationModel.aer_status_id,
+                        CaseReportInformationModel.report_for_nullification,
+                        CaseReportInformationModel.deletion_status,
+                        CaseReportInformationModel.comment_for_deletion
+                    ),
+                    joinedload(CaseReportInformationModel.aer_status).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(CaseReportInformationModel.report_for_nullification_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(CaseReportInformationModel.deletion_status_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(CaseReportInformationModel.comment_for_deletion_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    )
+                ),
+                selectinload(Case.sender_diagnosis).load_only(
+                    SenderDiagnosisModel.id,
+                    SenderDiagnosisModel.reported_term,
+                    SenderDiagnosisModel.llt_code,
+                    SenderDiagnosisModel.llt_description,
+                    SenderDiagnosisModel.pt_code,
+                    SenderDiagnosisModel.pt_description,
+                    SenderDiagnosisModel.primary_soc_code,
+                    SenderDiagnosisModel.primary_soc_description,
+                    SenderDiagnosisModel.meddra_version
+                ),
+                selectinload(Case.sender_comments).options(
+                    load_only(
+                        SenderCommentsModel.id,
+                        SenderCommentsModel.comment_language,
+                        SenderCommentsModel.comment_text
+                    ),
+                    joinedload(SenderCommentsModel.comment_language_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name
+                    )
+                ),
+                selectinload(Case.reporters).options(
+                    load_only(
+                        ReporterInfoModel.id,
+                        ReporterInfoModel.role,
+                        ReporterInfoModel.primary_reporter,
+                        ReporterInfoModel.do_not_report_name,
+                        ReporterInfoModel.consent_to_contact,
+                        ReporterInfoModel.primary_source_req_submission,
+                        ReporterInfoModel.title,
+                        ReporterInfoModel.last_name,
+                        ReporterInfoModel.first_name,
+                        ReporterInfoModel.middle_initial,
+                        ReporterInfoModel.is_health_care_professional,
+                        ReporterInfoModel.is_hcp_manual,
+                        ReporterInfoModel.hospital_org_name,
+                        ReporterInfoModel.highest_qualification,
+                        ReporterInfoModel.department,
+                        ReporterInfoModel.other_health_care_professional,
+                        ReporterInfoModel.address,
+                        ReporterInfoModel.city,
+                        ReporterInfoModel.state,
+                        ReporterInfoModel.zip_code,
+                        ReporterInfoModel.residence_phone,
+                        ReporterInfoModel.office_phone,
+                        ReporterInfoModel.fax_no,
+                        ReporterInfoModel.email,
+                        ReporterInfoModel.spain_state,
+                        ReporterInfoModel.country,
+                        ReporterInfoModel.sex,
+                        ReporterInfoModel.reporter_type
+                    ),
+                    joinedload(ReporterInfoModel.spain_state_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(ReporterInfoModel.country_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(ReporterInfoModel.sex_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(ReporterInfoModel.reporter_type_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    )
+                ),
+                selectinload(Case.literatures).load_only(
+                    CaseLiteratureModel.id,
+                    CaseLiteratureModel.article_title,
+                    CaseLiteratureModel.journal_title,
+                    CaseLiteratureModel.publication_date,
+                    CaseLiteratureModel.edition,
+                    CaseLiteratureModel.literature_reference,
+                    CaseLiteratureModel.doi_name,
+                    CaseLiteratureModel.page_no
+                ),
+                selectinload(Case.clinical_study).options(
+                    load_only(
+                        CaseClinicalStudyModel.id,
+                        CaseClinicalStudyModel.protocol_no,
+                        CaseClinicalStudyModel.eudract_no,
+                        CaseClinicalStudyModel.study_identification_fda,
+                        CaseClinicalStudyModel.study_identification_eudract,
+                        CaseClinicalStudyModel.study_description,
+                        CaseClinicalStudyModel.patient_no,
+                        CaseClinicalStudyModel.treatment_arm,
+                        CaseClinicalStudyModel.code_broken_id,
+                        CaseClinicalStudyModel.study_type,
+                        CaseClinicalStudyModel.study_phase,
+                        CaseClinicalStudyModel.study_design,
+                        CaseClinicalStudyModel.primary_test_compound,
+                        CaseClinicalStudyModel.other_examination_details,
+                        CaseClinicalStudyModel.site_no,
+                        CaseClinicalStudyModel.randomization_no,
+                        CaseClinicalStudyModel.center_no
+                    ),
+                    selectinload(CaseClinicalStudyModel.study_registrations).options(
+                        load_only(
+                            CaseStudyRegistrationModel.id,
+                            CaseStudyRegistrationModel.registration_number,
+                            CaseStudyRegistrationModel.country
+                        ),
+                        joinedload(CaseStudyRegistrationModel.country_lookup).load_only(
+                            LookupValuesModel.id,
+                            LookupValuesModel.name,
+                        )
+                    ),
+                    joinedload(CaseClinicalStudyModel.code_broken).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(CaseClinicalStudyModel.study_type_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(CaseClinicalStudyModel.study_phase_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(CaseClinicalStudyModel.study_design_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    ),
+                    joinedload(CaseClinicalStudyModel.blinding_technique_lookup).load_only(
+                        LookupValuesModel.id,
+                        LookupValuesModel.name,
+                    )
+                )
+            )
+            .where(Case.id == case_id)
+        )
 
     async def _check_components_exist(
         self,
@@ -687,6 +975,66 @@ class CaseService:
 
         return lookup_value.id if lookup_value else None
 
+    async def _get_lookup_values_by_names(
+        self, names: List[str]
+    ) -> dict[str, str]:
+        """Get multiple lookup values by their names in a single query.
+
+        Args:
+            names: List of lookup value names to find
+
+        Returns:
+            Dictionary mapping names to their IDs
+        """
+        if not names:
+            return {}
+
+        # Get all lookup values in a single query
+        lookup_values = await self.session.scalars(
+            select(LookupValuesModel).where(
+                and_(
+                    func.lower(LookupValuesModel.name).in_([name.lower() for name in names]),
+                    LookupValuesModel.is_active,
+                )
+            )
+        )
+
+        # Create a case-insensitive mapping of names to IDs
+        return {
+            value.name.lower(): value.id
+            for value in lookup_values
+        }
+
+    async def _get_lookup_values_by_ids(
+        self, ids: List[str]
+    ) -> dict[str, LookupValuesModel]:
+        """Get multiple lookup values by their IDs in a single query.
+
+        Args:
+            ids: List of lookup value IDs to find
+
+        Returns:
+            Dictionary mapping IDs to LookupValuesModel instances
+        """
+        if not ids:
+            return {}
+
+        # Get all lookup values in a single query
+        lookup_values = await self.session.scalars(
+            select(LookupValuesModel).where(
+                and_(
+                    LookupValuesModel.id.in_(ids),
+                    LookupValuesModel.is_active,
+                )
+            )
+        )
+
+        # Create mapping of IDs to values
+        return {
+            value.id: value
+            for value in lookup_values
+        }
+
     async def _get_active_case_number_config(
         self, client_id: str
     ) -> Optional[CaseNumberConfiguration]:
@@ -758,19 +1106,14 @@ class CaseService:
 
         # Create case instance
         case = Case(
-            case_version="0.0",  # Default as specified
-            status="",  # Empty as specified
             client_id=client_id,
             lastest_recieved_date=latest_received_date,
             initial_recieved_date=latest_received_date,  # Same as latest received date as specified
             corporate_recieved_date=mail_date,  # Derived from received date as specified
             primary_country_id=primary_country_id,
-            country_of_detection_id=None,  # None for now as specified
-            locally_expedited=None,  # None for now as specified
             medically_confirmed=extraction_data.get("case_details", {}).get(
                 "health_care_professional_checkbox"
             ),
-            case_classification=None,  # None for now as specified
             case_number=case_number,
             config_id=config.id,
             meta_data=extraction_data,  # Store full extraction data in meta_data
@@ -780,23 +1123,48 @@ class CaseService:
         session.add(case)
         await session.flush()
 
+        # Handle link report entries
+        link_data_list = extraction_data.get("case_details", {}).get("link", [])
+        if not isinstance(link_data_list, list):
+            link_data_list = [link_data_list] if link_data_list else []
+
+        for link_data in link_data_list:
+            if isinstance(link_data, dict):  # Ensure we have valid data
+                # Get lookup value ID for reason_for_linking
+                reason_for_linking_id = None
+                if link_data.get("reason_for_linking"):
+                    # Query lookup value for reason_for_linking
+                    reason_for_linking_lookup = await session.execute(
+                        select(LookupValuesModel)
+                        .where(
+                            LookupValuesModel.value == link_data["reason_for_linking"],
+                            LookupValuesModel.type == "reason_for_linking"
+                        )
+                    )
+                    reason_for_linking_result = reason_for_linking_lookup.scalar()
+                    if reason_for_linking_result:
+                        reason_for_linking_id = reason_for_linking_result.id
+
+                link_report = LinkReportModel(
+                    case_id=case.id,
+                    link_report_number=link_data.get("link_report_no"),
+                    link_aer_number=link_data.get("link_aer_no"),
+                    reason_for_linking=reason_for_linking_id
+                )
+                session.add(link_report)
+                await session.flush()
+
         # Get case numbers data from extraction
         case_numbers = extraction_data.get("case_details", {}).get("case_numbers", {})
 
         # Create report duplicate entry
         report_duplicate = ReportDuplicateModel(
             case_id=case.id,
-            previously_reported=False,  # Not extracted, default False
-            safety_report_id=None,  # Not extracted
             authority_no=case_numbers.get("authority_no"),  # Extracted
-            company_no=None,  # Not extracted
             local_reference_number=case_numbers.get("local_reference_no"),  # Extracted
-            mah_identification=None,  # Not extracted
             other_reference_number=case_numbers.get(
                 "other_refernece_number"
-            ),  # Extracted (note the typo in extraction field)
-            first_sender_of_case_id=None,  # Not extracted
-            fda_device_reference_numbers=None,  # Not extracted
+            )
         )
 
         # Add report duplicate to session
@@ -828,98 +1196,106 @@ class CaseService:
         session.add(report_source)
         await session.flush()
 
+        # Get reporter information data from extraction (at root level)
+        reporter_info_data = extraction_data.get("reporter_information", [])
+
+        # Collect all reporter types first
+        reporter_types = []
+        for reporter_data in reporter_info_data:
+            if reporter_type := reporter_data.get("reporter_type"):
+                reporter_types.append(reporter_type)
+
+        # Get all lookup values in a single query
+        reporter_type_mapping = await service._get_lookup_values_by_names(reporter_types)
+
+        # Handle multiple reporter information entries
+        for reporter_data in reporter_info_data:
+            reporter_type = reporter_data.get("reporter_type", "").lower()
+            reporter_type_id = reporter_type_mapping.get(reporter_type)
+
+            # Check if reporter type is in HealthCareProfessionalTypeEnums
+            is_health_care_professional = False
+            if reporter_type and reporter_type.upper() in [e.value for e in HealthCareProfessionalTypeEnums]:
+                is_health_care_professional = True
+
+            # Create reporter info entry
+            reporter_info = ReporterInfoModel(
+                case_id=case.id,
+                primary_reporter=reporter_data.get("primary_source_for_regulatory_submission", False),
+                consent_to_contact=reporter_data.get("consent_to_contact", False),
+                title=reporter_data.get("title"),
+                last_name=reporter_data.get("last_name"),  # Updated field name
+                first_name=reporter_data.get("first_name"),  # Updated field name
+                middle_initial=reporter_data.get("middle_name_initial"),  # Updated field name
+                is_health_care_professional=is_health_care_professional,  # Set based on reporter type check
+                reporter_type=reporter_type_id,
+                country=primary_country_id  # Using the primary_country_id from case
+            )
+
+            # Add reporter info to session
+            session.add(reporter_info)
+            await session.flush()
+
+        # Handle literature entries
+        literature_data_list = extraction_data.get("literature", [])
+        if not isinstance(literature_data_list, list):
+            literature_data_list = [literature_data_list] if literature_data_list else []
+
+        for literature_data in literature_data_list:
+            if isinstance(literature_data, dict):
+                # Create literature entry
+                literature = CaseLiteratureModel(
+                    case_id=case.id,
+                    article_title=literature_data.get("article_title"),
+                    journal_title=literature_data.get("journal_title"),
+                    publication_date=datetime.strptime(literature_data.get("publication_date"), "%Y-%m-%d").date() if literature_data.get("publication_date") else None,
+                    edition=literature_data.get("edition"),
+                    literature_reference=literature_data.get("literature_reference"),
+                    doi_name=literature_data.get("doi_name"),
+                    page_no=literature_data.get("page")
+                )
+                session.add(literature)
+                await session.flush()
+
+        # Handle clinical study data
+        clinical_study_data = extraction_data.get("clinical_study", {})
+        if clinical_study_data:
+            # Get code_broken lookup value ID if provided
+            code_broken_id = None
+            if code_broken := clinical_study_data.get("code_broken"):
+                code_broken_id = await service._get_lookup_value_id(code_broken)
+
+            # Create clinical study entry
+            clinical_study = CaseClinicalStudyModel(
+                case_id=case.id,
+                protocol_no=clinical_study_data.get("protocol_number"),
+                study_description=clinical_study_data.get("study_description"),
+                patient_no=clinical_study_data.get("patient_no"),
+                site_no=clinical_study_data.get("site_no"),
+                code_broken_id=code_broken_id,
+            )
+            session.add(clinical_study)
+            await session.flush()
+
+            # Handle study registration data
+            registration_data = clinical_study_data.get("registration", {})
+            if registration_data:
+                study_registration = CaseStudyRegistrationModel(
+                    clinical_study_id=clinical_study.id,
+                    registration_number=registration_data.get("registration_no"),
+                )
+                session.add(study_registration)
+                await session.flush()
+
         return case
 
     async def get_case_details(self, case_id: str) -> CaseDetailsResponse:
         """Get detailed case information including all relationships."""
         # Query case with all needed relationships
-        case = await self.session.scalar(
-            select(Case)
-            .options(
-                # Load basic relationships with their essential fields
-                selectinload(Case.client).options(load_only(Clients.id, Clients.name)),
-                # Group all case-level lookup relationships
-                selectinload(Case.primary_country).options(
-                    load_only(LookupValuesModel.id, LookupValuesModel.name)
-                ),
-                selectinload(Case.country_of_detection).options(
-                    load_only(LookupValuesModel.id, LookupValuesModel.name)
-                ),
-                selectinload(Case.locally_expedited_lookup).options(
-                    load_only(LookupValuesModel.id, LookupValuesModel.name)
-                ),
-                selectinload(Case.case_classification_lookup).options(
-                    load_only(LookupValuesModel.id, LookupValuesModel.name)
-                ),
-                # Load report source with its lookups in a single query
-                selectinload(Case.report_source).options(
-                    selectinload(ReportSourceModel.type_of_report).options(
-                        load_only(LookupValuesModel.id, LookupValuesModel.name)
-                    ),
-                    selectinload(ReportSourceModel.report_source).options(
-                        load_only(LookupValuesModel.id, LookupValuesModel.name)
-                    ),
-                ),
-                # Load report duplicate with its lookup in a single query
-                selectinload(Case.report_duplicate).options(
-                    selectinload(ReportDuplicateModel.first_sender_of_case).options(
-                        load_only(LookupValuesModel.id, LookupValuesModel.name)
-                    )
-                ),
-                # Load simple relationships with specific fields
-                selectinload(Case.link_report).options(
-                    load_only(
-                        LinkReportModel.id,
-                        LinkReportModel.link_report_number,
-                        LinkReportModel.link_aer_number,
-                        LinkReportModel.reason_for_linking,
-                    )
-                ),
-                selectinload(Case.duplicate_source).options(
-                    load_only(
-                        DuplicateSourceModel.id,
-                        DuplicateSourceModel.duplicate_source,
-                        DuplicateSourceModel.duplicate_number,
-                    )
-                ),
-                # Load case report information with all its lookups in a single query
-                selectinload(Case.case_report_information).options(
-                    selectinload(CaseReportInformationModel.aer_status).options(
-                        load_only(LookupValuesModel.id, LookupValuesModel.name)
-                    ),
-                    selectinload(
-                        CaseReportInformationModel.report_for_nullification_lookup
-                    ).options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
-                    selectinload(
-                        CaseReportInformationModel.deletion_status_lookup
-                    ).options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
-                    selectinload(
-                        CaseReportInformationModel.comment_for_deletion_lookup
-                    ).options(load_only(LookupValuesModel.id, LookupValuesModel.name)),
-                ),
-                # Load sender diagnosis with meddra terms in a single query
-                selectinload(Case.sender_diagnosis).options(
-                    selectinload(SenderDiagnosisModel.meddra_term).options(
-                        load_only(
-                            MeddraTermModel.id,
-                            MeddraTermModel.llt_code,
-                            MeddraTermModel.pt_code,
-                            MeddraTermModel.primary_soc_code,
-                            MeddraTermModel.meddra_version,
-                        )
-                    )
-                ),
-                # Load sender comments with specific fields
-                selectinload(Case.sender_comments).options(
-                    load_only(
-                        SenderCommentsModel.id,
-                        SenderCommentsModel.comment_language,
-                        SenderCommentsModel.comment_text,
-                    )
-                ),
-            )
-            .where(Case.id == case_id)
-        )
+
+        query = self._build_case_query(case_id)
+        # print(str(query.compile(compile_kwargs={"literal_binds": True})))
+        case = await self.session.scalar(query)
 
         if not case:
             raise CaseNotFoundError
@@ -943,28 +1319,32 @@ class CaseService:
         report_source = None
         if case.report_source:
             report_source = ReportSourceResponse(
-                type_of_report=case.report_source[0].type_of_report,
-                report_source=case.report_source[0].report_source,
+                type_of_report=case.report_source.type_of_report,
+                report_source=case.report_source.report_source,
+                aer_sources=[
+                    AERSourceResponse(
+                        id=source.id,
+                        is_primary_source=source.is_primary_source,
+                        source=source.source
+                    )
+                    for source in case.aer_sources
+                ] if case.aer_sources else None
             )
 
         # Get report duplicate if exists
         report_duplicate = None
         if case.report_duplicate:
             report_duplicate = ReportDuplicateResponse(
-                previously_reported=case.report_duplicate[0].previously_reported,
-                safety_report_id=case.report_duplicate[0].safety_report_id,
-                authority_no=case.report_duplicate[0].authority_no,
-                company_no=case.report_duplicate[0].company_no,
-                local_reference_number=case.report_duplicate[0].local_reference_number,
-                mah_identification=case.report_duplicate[0].mah_identification,
-                other_reference_number=case.report_duplicate[0].other_reference_number,
-                first_sender_of_case_id=case.report_duplicate[
-                    0
-                ].first_sender_of_case_id,
-                fda_device_reference_numbers=case.report_duplicate[
-                    0
-                ].fda_device_reference_numbers,
-                first_sender_of_case=case.report_duplicate[0].first_sender_of_case,
+                previously_reported=case.report_duplicate.previously_reported,
+                safety_report_id=case.report_duplicate.safety_report_id,
+                authority_no=case.report_duplicate.authority_no,
+                company_no=case.report_duplicate.company_no,
+                local_reference_number=case.report_duplicate.local_reference_number,
+                mah_identification=case.report_duplicate.mah_identification,
+                other_reference_number=case.report_duplicate.other_reference_number,
+                first_sender_of_case_id=case.report_duplicate.first_sender_of_case_id,
+                fda_device_reference_numbers=case.report_duplicate.fda_device_reference_numbers,
+                first_sender_of_case=case.report_duplicate.first_sender_of_case,
             )
 
         # Get link report if exists
@@ -975,7 +1355,10 @@ class CaseService:
                     id=link.id,
                     link_report_number=link.link_report_number,
                     link_aer_number=link.link_aer_number,
-                    reason_for_linking=link.reason_for_linking,
+                    reason_for_linking_lookup=LookupValueResponse(
+                        id=link.reason_for_linking_lookup.id,
+                        name=link.reason_for_linking_lookup.name
+                    ) if link.reason_for_linking_lookup else None
                 )
                 for link in case.link_report
             ]
@@ -994,7 +1377,7 @@ class CaseService:
         # Get case report information if exists
         case_report_information = None
         if case.case_report_information:
-            info = case.case_report_information[0]
+            info = case.case_report_information
             case_report_information = CaseReportInformationResponse(
                 invalid_case=info.invalid_case,
                 comment_for_invalid_case=info.comment_for_invalid_case,
@@ -1004,11 +1387,10 @@ class CaseService:
                 locked_reason=info.locked_reason,
                 additional_documents=info.additional_documents,
                 reason_for_nullification=info.reason_for_nullification,
-                deletion_status=info.deletion_status,
-                comment_for_deletion=info.comment_for_deletion,
                 aer_status=info.aer_status,
                 report_for_nullification_lookup=info.report_for_nullification_lookup,
                 deletion_status_lookup=info.deletion_status_lookup,
+                comment_for_deletion_lookup=info.comment_for_deletion_lookup,
             )
 
         # Get sender diagnosis if exists
@@ -1018,8 +1400,13 @@ class CaseService:
                 SenderDiagnosisResponse(
                     id=diagnosis.id,
                     reported_term=diagnosis.reported_term,
-                    meddra_term_id=diagnosis.meddra_term_id,
-                    meddra_term=diagnosis.meddra_term,
+                    llt_code=diagnosis.llt_code,
+                    llt_description=diagnosis.llt_description,
+                    pt_code=diagnosis.pt_code,
+                    pt_description=diagnosis.pt_description,
+                    primary_soc_code=diagnosis.primary_soc_code,
+                    primary_soc_description=diagnosis.primary_soc_description,
+                    meddra_version=diagnosis.meddra_version
                 )
                 for diagnosis in case.sender_diagnosis
             ]
@@ -1030,14 +1417,102 @@ class CaseService:
             sender_comments = [
                 SenderCommentsResponse(
                     id=comment.id,
-                    comment_language=comment.comment_language,
+                    comment_language=LookupValueResponse(
+                        id=comment.comment_language_lookup.id,
+                        name=comment.comment_language_lookup.name
+                    ) if comment.comment_language_lookup else None,
                     comment_text=comment.comment_text,
                 )
                 for comment in case.sender_comments
             ]
 
-        # Create final response
-        return CaseDetailsResponse(
+        # Get reporter information if exists
+        reporter_info = None
+        if case.reporters:
+            reporter_info = [
+                ReporterInfoResponse(
+                    id=reporter.id,
+                    role=reporter.role,
+                    primary_reporter=reporter.primary_reporter,
+                    do_not_report_name=reporter.do_not_report_name,
+                    consent_to_contact=reporter.consent_to_contact,
+                    primary_source_req_submission=reporter.primary_source_req_submission,
+                    title=reporter.title,
+                    last_name=reporter.last_name,
+                    first_name=reporter.first_name,
+                    middle_initial=reporter.middle_initial,
+                    is_health_care_professional=reporter.is_health_care_professional,
+                    is_hcp_manual=reporter.is_hcp_manual,
+                    hospital_org_name=reporter.hospital_org_name,
+                    highest_qualification=reporter.highest_qualification,
+                    department=reporter.department,
+                    address=reporter.address,
+                    city=reporter.city,
+                    state=reporter.state,
+                    zip_code=reporter.zip_code,
+                    residence_phone=reporter.residence_phone,
+                    office_phone=reporter.office_phone,
+                    fax_no=reporter.fax_no,
+                    email=reporter.email,
+                    spain_state=reporter.spain_state_lookup,
+                    country=reporter.country_lookup,
+                    sex=reporter.sex_lookup,
+                    reporter_type=reporter.reporter_type_lookup,
+                )
+                for reporter in case.reporters
+            ]
+
+        # Get literature entries if they exist
+        literatures = None
+        if case.literatures:
+            literatures = [
+                CaseLiteratureResponse(
+                    id=lit.id,
+                    article_title=lit.article_title,
+                    journal_title=lit.journal_title,
+                    publication_date=lit.publication_date,
+                    edition=lit.edition,
+                    literature_reference=lit.literature_reference,
+                    doi_name=lit.doi_name,
+                    page_no=lit.page_no
+                )
+                for lit in case.literatures
+            ]
+
+        # Get clinical study if it exists
+        clinical_study = None
+        if case.clinical_study:
+            clinical_study = CaseClinicalStudyResponse(
+                id=case.clinical_study.id,
+                protocol_no=case.clinical_study.protocol_no,
+                eudract_no=case.clinical_study.eudract_no,
+                study_identification_fda=case.clinical_study.study_identification_fda,
+                study_identification_eudract=case.clinical_study.study_identification_eudract,
+                study_description=case.clinical_study.study_description,
+                patient_no=case.clinical_study.patient_no,
+                treatment_arm=case.clinical_study.treatment_arm,
+                code_broken=case.clinical_study.code_broken,
+                primary_test_compound=case.clinical_study.primary_test_compound,
+                other_examination_details=case.clinical_study.other_examination_details,
+                site_no=case.clinical_study.site_no,
+                randomization_no=case.clinical_study.randomization_no,
+                center_no=case.clinical_study.center_no,
+                study_type_lookup=case.clinical_study.study_type_lookup,
+                study_phase_lookup=case.clinical_study.study_phase_lookup,
+                study_design_lookup=case.clinical_study.study_design_lookup,
+                blinding_technique_lookup=case.clinical_study.blinding_technique_lookup,
+                study_registrations=[
+                    CaseStudyRegistrationResponse(
+                        id=reg.id,
+                        registration_number=reg.registration_number,
+                        country=reg.country_lookup
+                    )
+                    for reg in case.clinical_study.study_registrations
+                ] if case.clinical_study.study_registrations else None
+            )
+
+        # Create case details
+        case_details = CaseDetails(
             id=case.id,
             case_number=case.case_number,
             admin_info=admin_info,
@@ -1050,291 +1525,521 @@ class CaseService:
             sender_comments=sender_comments,
         )
 
+        return CaseDetailsResponse(
+            case_details=case_details,
+            reporter_info=reporter_info,
+            literatures=literatures,
+            clinical_study=clinical_study
+        )
+
+    async def _update_admin_info(self, case: Case, admin_info: Any) -> None:
+        """Update admin info section of the case."""
+        if not admin_info:
+            return
+
+        update_data_dict = admin_info.model_dump(exclude_unset=True)
+
+        # Validate lookup value IDs if provided
+        lookup_fields = {
+            "primary_country_id": admin_info.primary_country_id,
+            "country_of_detection_id": admin_info.country_of_detection_id,
+            "locally_expedited": admin_info.locally_expedited,
+            "case_classification": admin_info.case_classification,
+        }
+
+        await self._validate_lookup_values(lookup_fields)
+
+        # Update fields
+        for field, value in update_data_dict.items():
+            setattr(case, field, value)
+
+    async def _update_link_report(self, case: Case, link_report_data: list[Any] | None) -> None:
+        """Update link report section of the case."""
+        if not link_report_data:
+            return
+
+        # Create a map of existing link reports by ID
+        existing_link_reports = {lr.id: lr for lr in case.link_report}
+        received_ids = set()
+
+        for link_report_update in link_report_data:
+            update_data_dict = link_report_update.model_dump(exclude_unset=True)
+            link_report_id = update_data_dict.pop("id", None)
+
+            if reason_for_linking := update_data_dict.get("reason_for_linking"):
+                    reason_for_linking_lookup = await self.session.execute(
+                        select(LookupValuesModel)
+                        .where(
+                            LookupValuesModel.id == reason_for_linking,
+                        )
+                    )
+                    reason_for_linking_result = reason_for_linking_lookup.scalar()
+                    if not reason_for_linking_result:
+                        raise ValueError(f"Invalid reason_for_linking lookup value: {reason_for_linking}")
+
+            if link_report_id:
+                # Update existing link report
+                if link_report_id in existing_link_reports:
+                    link_report = existing_link_reports[link_report_id]
+                    for field, value in update_data_dict.items():
+                        setattr(link_report, field, value)
+                    received_ids.add(link_report_id)
+            else:
+                # Create new link report
+                new_link_report = LinkReportModel(
+                    case_id=case.id, **update_data_dict
+                )
+                self.session.add(new_link_report)
+
+        # Delete link reports that weren't in the request
+        for link_report_id, link_report in existing_link_reports.items():
+            if link_report_id not in received_ids:
+                await self.session.delete(link_report)
+
+    async def _update_sender_diagnosis(self, case: Case, sender_diagnosis_data: list[Any] | None) -> None:
+        """Update sender diagnosis section of the case."""
+        if not sender_diagnosis_data:
+            return
+
+        # Create a map of existing sender diagnoses by ID
+        existing_diagnoses = {sd.id: sd for sd in case.sender_diagnosis}
+        received_ids = set()
+
+        for diagnosis_update in sender_diagnosis_data:
+            update_data_dict = diagnosis_update.model_dump(exclude_unset=True)
+            diagnosis_id = update_data_dict.pop("id", None)
+
+            if diagnosis_id:
+                # Update existing sender diagnosis
+                if diagnosis_id in existing_diagnoses:
+                    diagnosis = existing_diagnoses[diagnosis_id]
+                    for field, value in update_data_dict.items():
+                        setattr(diagnosis, field, value)
+                    received_ids.add(diagnosis_id)
+            else:
+                # Create new sender diagnosis
+                new_diagnosis = SenderDiagnosisModel(
+                    case_id=case.id, **update_data_dict
+                )
+                self.session.add(new_diagnosis)
+
+        # Delete diagnoses that weren't in the request
+        for diagnosis_id, diagnosis in existing_diagnoses.items():
+            if diagnosis_id not in received_ids:
+                await self.session.delete(diagnosis)
+
+    async def _update_sender_comments(self, case: Case, sender_comments_data: list[Any] | None) -> None:
+        """Update sender comments section of the case."""
+        if not sender_comments_data:
+            return
+
+        # Create a map of existing sender comments by ID
+        existing_comments = {sc.id: sc for sc in case.sender_comments}
+        received_ids = set()
+
+        for comment_update in sender_comments_data:
+            update_data_dict = comment_update.model_dump(exclude_unset=True)
+            comment_id = update_data_dict.pop("id", None)
+
+            if comment_id:
+                # Update existing sender comment
+                if comment_id in existing_comments:
+                    comment = existing_comments[comment_id]
+                    for field, value in update_data_dict.items():
+                        setattr(comment, field, value)
+                    received_ids.add(comment_id)
+            else:
+                # Create new sender comment
+                new_comment = SenderCommentsModel(
+                    case_id=case.id, **update_data_dict
+                )
+                self.session.add(new_comment)
+
+        # Delete comments that weren't in the request
+        for comment_id, comment in existing_comments.items():
+            if comment_id not in received_ids:
+                await self.session.delete(comment)
+
+    async def _update_duplicate_source(self, case: Case, duplicate_source_data: Any | None) -> None:
+        """Update duplicate source section of the case."""
+        if not duplicate_source_data:
+            return
+
+        # Create a map of existing duplicate sources by ID
+        existing_duplicate_sources = {ds.id: ds for ds in case.duplicate_source}
+        received_ids = set()
+
+        for duplicate_source_update in duplicate_source_data:
+            update_data_dict = duplicate_source_update.model_dump(exclude_unset=True)
+            duplicate_source_id = update_data_dict.pop("id", None)
+
+            if duplicate_source_id:
+                # Update existing duplicate source
+                if duplicate_source_id in existing_duplicate_sources:
+                    duplicate_source = existing_duplicate_sources[duplicate_source_id]
+                    for field, value in update_data_dict.items():
+                        setattr(duplicate_source, field, value)
+                    received_ids.add(duplicate_source_id)
+            else:
+                # Create new duplicate source
+                new_duplicate_source = DuplicateSourceModel(
+                    case_id=case.id, **update_data_dict
+                )
+                self.session.add(new_duplicate_source)
+
+        # Delete duplicate sources that weren't in the request
+        for duplicate_source_id, duplicate_source in existing_duplicate_sources.items():
+            if duplicate_source_id not in received_ids:
+                await self.session.delete(duplicate_source)
+
+    async def _update_report_duplicate(self, case: Case, report_duplicate_data: Any | None) -> None:
+        """Update report duplicate section of the case."""
+        if not report_duplicate_data:
+            return
+
+        update_data_dict = report_duplicate_data.model_dump(exclude_unset=True)
+
+        # Validate first_sender_of_case_id if provided
+        if first_sender_of_case_id := update_data_dict.get("first_sender_of_case_id"):
+            await self._validate_lookup_values(
+                {"first_sender_of_case_id": first_sender_of_case_id}
+            )
+
+        # Update report duplicate fields
+        if case.report_duplicate:
+            for field, value in update_data_dict.items():
+                setattr(case.report_duplicate, field, value)
+        else:
+            # Create new report duplicate if it doesn't exist
+            report_duplicate = ReportDuplicateModel(
+                case_id=case.id, **update_data_dict
+            )
+            self.session.add(report_duplicate)
+
+    async def _update_case_report_information(self, case: Case, case_report_info_data: Any | None) -> None:
+        """Update case report information section of the case."""
+        if not case_report_info_data:
+            return
+
+        update_data_dict = case_report_info_data.model_dump(exclude_unset=True)
+
+        # Validate lookup value IDs if provided
+        lookup_fields = {
+            "aer_status_id": update_data_dict.get("aer_status_id"),
+            "report_for_nullification": update_data_dict.get("report_for_nullification"),
+            "deletion_status": update_data_dict.get("deletion_status"),
+            "comment_for_deletion": update_data_dict.get("comment_for_deletion"),
+        }
+        # Filter out None values and validate
+        lookup_fields = {k: v for k, v in lookup_fields.items() if v is not None}
+        if lookup_fields:
+            await self._validate_lookup_values(lookup_fields)
+
+        # Update or create case report information
+        if case.case_report_information:
+            # Update existing case report information
+            for field, value in update_data_dict.items():
+                setattr(case.case_report_information, field, value)
+        else:
+            # Create new case report information if it doesn't exist
+            new_report_info = CaseReportInformationModel(
+                case_id=case.id, **update_data_dict
+            )
+            self.session.add(new_report_info)
+            await self.session.flush()
+
+    async def _update_report_source(self, case: Case, report_source_data: Any | None) -> None:
+        """Update report source section of the case."""
+        if not report_source_data:
+            return
+
+        update_data_dict = report_source_data.model_dump(exclude_unset=True)
+        
+        # Handle AER sources if provided
+        aer_sources = update_data_dict.pop("aer_sources", None)
+        
+        # Validate lookup value IDs if provided
+        lookup_fields = {
+            "type_of_report_id": update_data_dict.get("type_of_report_id"),
+            "report_source_id": update_data_dict.get("report_source_id"),
+        }
+        # Filter out None values and validate
+        lookup_fields = {k: v for k, v in lookup_fields.items() if v is not None}
+        if lookup_fields:
+            await self._validate_lookup_values(lookup_fields)
+
+        # Update or create report source
+        if case.report_source:
+            for field, value in update_data_dict.items():
+                setattr(case.report_source, field, value)
+        else:
+            new_report_source = ReportSourceModel(
+                case_id=case.id, **update_data_dict
+            )
+            self.session.add(new_report_source)
+            await self.session.flush()
+
+        # Handle AER sources if provided
+        if aer_sources is not None:
+            # Delete existing AER sources if any
+            if case.aer_sources:
+                for aer_source in case.aer_sources:
+                    await self.session.delete(aer_source)
+                await self.session.flush()
+
+            # Collect all source IDs and check for duplicates
+            source_ids = []
+            seen_source_ids = set()
+            for source_data in aer_sources:
+                source_data_dict = source_data if isinstance(source_data, dict) else source_data.model_dump()
+                source_id = source_data_dict.get("source_id")
+                
+                if source_id in seen_source_ids:
+                    raise InvalidRequestException(messages.DUPLICATE_SOURCE_ID)
+                
+                if source_id:
+                    source_ids.append(source_id)
+                    seen_source_ids.add(source_id)
+
+            # Get all lookup values in a single query
+            source_mapping = await self._get_lookup_values_by_ids(source_ids)
+
+            # Create new AER sources
+            for source_data in aer_sources:
+                source_data_dict = source_data if isinstance(source_data, dict) else source_data.model_dump()
+                source_id = source_data_dict["source_id"]
+
+                if source_id not in source_mapping:
+                    raise LookupValueNotFoundException(
+                        f"Invalid source_id: {source_id} not found in lookup values"
+                    )
+
+                # Create new AER source
+                new_source = AERSourceModel(
+                    case_id=case.id,
+                    source_id=source_id,
+                    is_primary_source=source_data_dict.get("is_primary_source", False)
+                )
+                self.session.add(new_source)
+
+            await self.session.flush()
+
+    async def _update_reporter_info(self, case: Case, reporter_info_data: list[Any] | None) -> None:
+        """Update reporter info section of the case."""
+        if not reporter_info_data:
+            return
+
+        # Create a map of existing reporters by ID
+        existing_reporters = {r.id: r for r in case.reporters}
+        received_ids = set()
+
+        for reporter_update in reporter_info_data:
+            update_data_dict = reporter_update.model_dump(exclude_unset=True)
+            reporter_id = update_data_dict.pop("id", None)
+
+            # Validate lookup value IDs if provided
+            lookup_fields = {
+                "spain_state": update_data_dict.get("spain_state"),
+                "country": update_data_dict.get("country"),
+                "sex": update_data_dict.get("sex"),
+                "reporter_type": update_data_dict.get("reporter_type"),
+            }
+            # Filter out None values and validate
+            lookup_fields = {k: v for k, v in lookup_fields.items() if v is not None}
+            if lookup_fields:
+                await self._validate_lookup_values(lookup_fields)
+
+            if reporter_id:
+                # Update existing reporter
+                if reporter_id in existing_reporters:
+                    reporter = existing_reporters[reporter_id]
+                    for field, value in update_data_dict.items():
+                        setattr(reporter, field, value)
+                    received_ids.add(reporter_id)
+            else:
+                # Create new reporter
+                new_reporter = ReporterInfoModel(
+                    case_id=case.id, **update_data_dict
+                )
+                self.session.add(new_reporter)
+
+        # Delete reporters that weren't in the request
+        for reporter_id, reporter in existing_reporters.items():
+            if reporter_id not in received_ids:
+                await self.session.delete(reporter)
+
+    async def _update_literature(self, case: Case, literature_data: list[Any] | None) -> None:
+        """Update literature section of the case."""
+        if literature_data is None:  # Check for None specifically as empty list is valid
+            return
+
+        # Create a map of existing literature entries by ID
+        existing_literatures = {lit.id: lit for lit in case.literatures}
+        received_ids = set()
+
+        for literature_update in literature_data:
+            update_data_dict = literature_update.model_dump(exclude_unset=True)
+            literature_id = update_data_dict.pop("id", None)
+
+            # Handle publication date if provided
+            if pub_date := update_data_dict.get("publication_date"):
+                if isinstance(pub_date, str):
+                    try:
+                        update_data_dict["publication_date"] = datetime.strptime(
+                            pub_date, "%Y-%m-%d"
+                        ).date()
+                    except ValueError:
+                        pass
+
+            if literature_id:
+                # Update existing literature
+                if literature_id in existing_literatures:
+                    literature = existing_literatures[literature_id]
+                    for field, value in update_data_dict.items():
+                        setattr(literature, field, value)
+                    received_ids.add(literature_id)
+            else:
+                # Create new literature entry
+                new_literature = CaseLiteratureModel(
+                    case_id=case.id, **update_data_dict
+                )
+                self.session.add(new_literature)
+
+        # Delete literature entries that weren't in the request
+        for literature_id, literature in existing_literatures.items():
+            if literature_id not in received_ids:
+                await self.session.delete(literature)
+
+    async def _update_clinical_study(self, case: Case, clinical_study_data: Any | None) -> None:
+        """Update clinical study section of the case."""
+        if clinical_study_data is None:
+            return
+
+        study_data = clinical_study_data.model_dump(exclude_unset=True)
+        study_registrations = study_data.pop("study_registrations", None)
+
+        # Validate code_broken_id if provided
+        if code_broken_id := study_data.get("code_broken_id"):
+            lookup_values = await self._get_lookup_values_by_ids([code_broken_id])
+            if code_broken_id not in lookup_values:
+                raise LookupValueNotFoundException(
+                    "Invalid code_broken_id: Lookup value not found"
+                )
+
+        # Get existing clinical study or create new one
+        clinical_study = None
+        is_new_study = False
+        if case.clinical_study:
+            clinical_study = case.clinical_study
+            # Update existing study
+            for field, value in study_data.items():
+                setattr(clinical_study, field, value)
+        else:
+            # Create new clinical study
+            is_new_study = True
+            clinical_study = CaseClinicalStudyModel(
+                case_id=case.id,
+                **study_data
+            )
+            self.session.add(clinical_study)
+            await self.session.flush()
+
+        # Handle study registrations if provided
+        if study_registrations is not None and clinical_study:
+            if not is_new_study:
+                # For existing study, handle updates and deletions
+                existing_registrations = {reg.id: reg for reg in clinical_study.study_registrations}
+                received_ids = set()
+
+                for registration_update in study_registrations:
+                    reg_data = registration_update.model_dump() if hasattr(registration_update, 'model_dump') else registration_update
+                    reg_id = reg_data.pop("id", None)
+
+                    if reg_id:
+                        # Update existing registration
+                        if reg_id in existing_registrations:
+                            registration = existing_registrations[reg_id]
+                            for field, value in reg_data.items():
+                                setattr(registration, field, value)
+                            received_ids.add(reg_id)
+                    else:
+                        # Create new registration
+                        new_registration = CaseStudyRegistrationModel(
+                            clinical_study_id=clinical_study.id,
+                            **reg_data
+                        )
+                        self.session.add(new_registration)
+
+                # Delete registrations that weren't in the request
+                for reg_id, registration in existing_registrations.items():
+                    if reg_id not in received_ids:
+                        await self.session.delete(registration)
+            else:
+                # For new study, just create all registrations
+                for registration_data in study_registrations:
+                    reg_data = registration_data.model_dump() if hasattr(registration_data, 'model_dump') else registration_data
+                    reg_data.pop("id", None)  # Remove id if present for new registrations
+                    new_registration = CaseStudyRegistrationModel(
+                        clinical_study_id=clinical_study.id,
+                        **reg_data
+                    )
+                    self.session.add(new_registration)
+
+            await self.session.flush()
+
     async def update_case_details(
         self, case_id: str, update_data: CaseDetailsUpdate
     ) -> SuccessResponse:
         """Update case details."""
         # First check if case exists
-        case = await self.session.scalar(
-            select(Case)
-            .options(
-                # Load all relationships for updating
-                selectinload(Case.report_source),
-                selectinload(Case.report_duplicate),
-                selectinload(Case.link_report),
-                selectinload(Case.duplicate_source),
-                selectinload(Case.case_report_information),
-                selectinload(Case.sender_diagnosis),
-                selectinload(Case.sender_comments),
-            )
-            .where(Case.id == case_id)
-        )
+        case = await self.session.scalar(self._build_case_query(case_id))
 
         if not case:
             raise CaseNotFoundError
 
         # Handle admin info updates
-        if update_data.case_details.admin_info:
-            admin_info = update_data.case_details.admin_info
-            update_data_dict = admin_info.model_dump(exclude_unset=True)
-
-            # Validate lookup value IDs if provided
-            lookup_fields = {
-                "primary_country_id": admin_info.primary_country_id,
-                "country_of_detection_id": admin_info.country_of_detection_id,
-                "locally_expedited": admin_info.locally_expedited,
-                "case_classification": admin_info.case_classification,
-            }
-
-            await self._validate_lookup_values(lookup_fields)
-
-            # Update fields
-            for field, value in update_data_dict.items():
-                setattr(case, field, value)
+        if update_data.case_details and update_data.case_details.admin_info:
+            await self._update_admin_info(case, update_data.case_details.admin_info)
 
         # Handle link report updates
-        if update_data.case_details.link_report:
-            # Create a map of existing link reports by ID
-            existing_link_reports = {lr.id: lr for lr in case.link_report}
-            received_ids = set()
-
-            for link_report_update in update_data.case_details.link_report:
-                update_data_dict = link_report_update.model_dump(exclude_unset=True)
-                link_report_id = update_data_dict.pop("id", None)
-
-                if link_report_id:
-                    # Update existing link report
-                    if link_report_id in existing_link_reports:
-                        link_report = existing_link_reports[link_report_id]
-                        for field, value in update_data_dict.items():
-                            setattr(link_report, field, value)
-                        received_ids.add(link_report_id)
-                else:
-                    # Create new link report
-                    new_link_report = LinkReportModel(
-                        case_id=case.id, **update_data_dict
-                    )
-                    self.session.add(new_link_report)
-
-            # Delete link reports that weren't in the request
-            for link_report_id, link_report in existing_link_reports.items():
-                if link_report_id not in received_ids:
-                    await self.session.delete(link_report)
+        if update_data.case_details and update_data.case_details.link_report:
+            await self._update_link_report(case, update_data.case_details.link_report)
 
         # Handle sender diagnosis updates
-        if update_data.case_details.sender_diagnosis:
-            # Create a map of existing sender diagnoses by ID
-            existing_diagnoses = {sd.id: sd for sd in case.sender_diagnosis}
-            received_ids = set()
-
-            for diagnosis_update in update_data.case_details.sender_diagnosis:
-                update_data_dict = diagnosis_update.model_dump(exclude_unset=True)
-                diagnosis_id = update_data_dict.pop("id", None)
-
-                # Find matching MedDRA term if codes are provided
-                meddra_fields = {
-                    "llt_code": update_data_dict.pop("llt_code", None),
-                    "pt_code": update_data_dict.pop("pt_code", None),
-                    "primary_soc_code": update_data_dict.pop("primary_soc_code", None),
-                    "meddra_version": update_data_dict.pop("meddra_version", None),
-                }
-
-                # Only search for MedDRA term if at least one code is provided
-                if any(meddra_fields.values()):
-                    # Build query conditions for provided fields
-                    conditions = [
-                        getattr(MeddraTermModel, field) == value
-                        for field, value in meddra_fields.items()
-                        if value is not None
-                    ]
-
-                    # Find matching MedDRA term
-                    meddra_term = await self.session.scalar(
-                        select(MeddraTermModel).where(and_(*conditions))
-                    )
-
-                    if not meddra_term:
-                        raise ValueError(
-                            "No matching MedDRA term found for the provided codes"
-                        )
-
-                    # Use the found MedDRA term's ID
-                    update_data_dict["meddra_term_id"] = meddra_term.id
-
-                if diagnosis_id:
-                    # Update existing sender diagnosis
-                    if diagnosis_id in existing_diagnoses:
-                        diagnosis = existing_diagnoses[diagnosis_id]
-                        for field, value in update_data_dict.items():
-                            setattr(diagnosis, field, value)
-                        received_ids.add(diagnosis_id)
-                else:
-                    # Create new sender diagnosis
-                    new_diagnosis = SenderDiagnosisModel(
-                        case_id=case.id, **update_data_dict
-                    )
-                    self.session.add(new_diagnosis)
-
-            # Delete diagnoses that weren't in the request
-            for diagnosis_id, diagnosis in existing_diagnoses.items():
-                if diagnosis_id not in received_ids:
-                    await self.session.delete(diagnosis)
+        if update_data.case_details and update_data.case_details.sender_diagnosis:
+            await self._update_sender_diagnosis(case, update_data.case_details.sender_diagnosis)
 
         # Handle sender comments updates
-        if update_data.case_details.sender_comments:
-            # Create a map of existing sender comments by ID
-            existing_comments = {sc.id: sc for sc in case.sender_comments}
-            received_ids = set()
-
-            for comment_update in update_data.case_details.sender_comments:
-                update_data_dict = comment_update.model_dump(exclude_unset=True)
-                comment_id = update_data_dict.pop("id", None)
-
-                if comment_id:
-                    # Update existing sender comment
-                    if comment_id in existing_comments:
-                        comment = existing_comments[comment_id]
-                        for field, value in update_data_dict.items():
-                            setattr(comment, field, value)
-                        received_ids.add(comment_id)
-                else:
-                    # Create new sender comment
-                    new_comment = SenderCommentsModel(
-                        case_id=case.id, **update_data_dict
-                    )
-                    self.session.add(new_comment)
-
-            # Delete comments that weren't in the request
-            for comment_id, comment in existing_comments.items():
-                if comment_id not in received_ids:
-                    await self.session.delete(comment)
+        if update_data.case_details and update_data.case_details.sender_comments:
+            await self._update_sender_comments(case, update_data.case_details.sender_comments)
 
         # Handle duplicate source updates
-        if update_data.case_details.duplicate_source:
-            # Create a map of existing duplicate sources by ID
-            existing_duplicate_sources = {ds.id: ds for ds in case.duplicate_source}
-            received_ids = set()
-
-            for duplicate_source_update in update_data.case_details.duplicate_source:
-                update_data_dict = duplicate_source_update.model_dump(
-                    exclude_unset=True
-                )
-                duplicate_source_id = update_data_dict.pop("id", None)
-
-                if duplicate_source_id:
-                    # Update existing duplicate source
-                    if duplicate_source_id in existing_duplicate_sources:
-                        duplicate_source = existing_duplicate_sources[
-                            duplicate_source_id
-                        ]
-                        for field, value in update_data_dict.items():
-                            setattr(duplicate_source, field, value)
-                        received_ids.add(duplicate_source_id)
-                else:
-                    # Create new duplicate source
-                    new_duplicate_source = DuplicateSourceModel(
-                        case_id=case.id, **update_data_dict
-                    )
-                    self.session.add(new_duplicate_source)
-
-            # Delete duplicate sources that weren't in the request
-            for (
-                duplicate_source_id,
-                duplicate_source,
-            ) in existing_duplicate_sources.items():
-                if duplicate_source_id not in received_ids:
-                    await self.session.delete(duplicate_source)
+        if update_data.case_details and update_data.case_details.duplicate_source:
+            await self._update_duplicate_source(case, update_data.case_details.duplicate_source)
 
         # Handle report duplicate updates
-        if update_data.case_details.report_duplicate:
-            update_data_dict = update_data.case_details.report_duplicate.model_dump(
-                exclude_unset=True
-            )
-
-            # Validate first_sender_of_case_id if provided
-            if first_sender_of_case_id := update_data_dict.get(
-                "first_sender_of_case_id"
-            ):
-                await self._validate_lookup_values(
-                    {"first_sender_of_case_id": first_sender_of_case_id}
-                )
-
-            # Update report duplicate fields
-            if case.report_duplicate:
-                for field, value in update_data_dict.items():
-                    setattr(case.report_duplicate, field, value)
-            else:
-                # Create new report duplicate if it doesn't exist
-                report_duplicate = ReportDuplicateModel(
-                    case_id=case.id, **update_data_dict
-                )
-                self.session.add(report_duplicate)
+        if update_data.case_details and update_data.case_details.report_duplicate:
+            await self._update_report_duplicate(case, update_data.case_details.report_duplicate)
 
         # Handle case report information updates
-        if update_data.case_details.case_report_information:
-            update_data_dict = (
-                update_data.case_details.case_report_information.model_dump(
-                    exclude_unset=True
-                )
-            )
-
-            # Validate lookup value IDs if provided
-            lookup_fields = {
-                "aer_status_id": update_data_dict.get("aer_status_id"),
-                "report_for_nullification": update_data_dict.get(
-                    "report_for_nullification"
-                ),
-                "deletion_status": update_data_dict.get("deletion_status"),
-                "comment_for_deletion": update_data_dict.get("comment_for_deletion"),
-            }
-            # Filter out None values and validate
-            lookup_fields = {k: v for k, v in lookup_fields.items() if v is not None}
-            if lookup_fields:
-                await self._validate_lookup_values(lookup_fields)
-
-            # Get the first case report information or None
-            case_report_info = next(iter(case.case_report_information), None)
-
-            if case_report_info:
-                # Update existing case report information
-                for field, value in update_data_dict.items():
-                    setattr(case_report_info, field, value)
-            else:
-                # Create new case report information if it doesn't exist
-                new_report_info = CaseReportInformationModel(
-                    case_id=case.id, **update_data_dict
-                )
-                self.session.add(new_report_info)
+        if update_data.case_details and update_data.case_details.case_report_information:
+            await self._update_case_report_information(case, update_data.case_details.case_report_information)
 
         # Handle report source updates
-        if update_data.case_details.report_source:
-            update_data_dict = update_data.case_details.report_source.model_dump(
-                exclude_unset=True
-            )
+        if update_data.case_details and update_data.case_details.report_source:
+            await self._update_report_source(case, update_data.case_details.report_source)
 
-            # Validate lookup value IDs if provided
-            lookup_fields = {
-                "type_of_report_id": update_data_dict.get("type_of_report_id"),
-                "report_source_id": update_data_dict.get("report_source_id"),
-            }
-            # Filter out None values and validate
-            lookup_fields = {k: v for k, v in lookup_fields.items() if v is not None}
-            if lookup_fields:
-                await self._validate_lookup_values(lookup_fields)
+        # Handle reporter info updates
+        if update_data.reporter_info:
+            await self._update_reporter_info(case, update_data.reporter_info)
 
-            # Get the first report source or None
-            report_source = next(iter(case.report_source), None)
+        # Handle literature updates
+        if update_data.literatures is not None:
+            await self._update_literature(case, update_data.literatures)
 
-            if report_source:
-                # Update existing report source
-                for field, value in update_data_dict.items():
-                    setattr(report_source, field, value)
-            else:
-                # Create new report source if it doesn't exist
-                new_report_source = ReportSourceModel(
-                    case_id=case.id, **update_data_dict
-                )
-                self.session.add(new_report_source)
+        # Handle clinical study updates
+        if update_data.clinical_study is not None:
+            await self._update_clinical_study(case, update_data.clinical_study)
 
         await self.session.flush()
         return SuccessResponse(message=CASE_DETAILS_UPDATED_SUCCESSFULLY)
@@ -1363,6 +2068,4 @@ class CaseService:
                 )
 
                 if not lookup_value:
-                    raise LookupValueNotFoundException(
-                        f"Invalid {field_name}: Lookup value not found"
-                    )
+                    raise LookupValueNotFoundException

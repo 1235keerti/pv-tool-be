@@ -7,7 +7,6 @@ from sqlalchemy import JSON, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from apps.case.types.component_types import ComponentType
-from apps.meddra.model.meddra import MeddraTermModel
 from core.db import Base
 from core.utils.mixins import TimeStampMixin, ULIDPrimaryKeyMixin, UserMixin
 
@@ -15,6 +14,9 @@ if TYPE_CHECKING:
     from apps.case.models import ReporterInfoModel
     from apps.clients.models.clients import Clients
     from apps.master_modules.models.setup import LookupValuesModel
+    from apps.case.models.literature import CaseLiteratureModel
+    from apps.case.models.clinical_study import CaseClinicalStudyModel
+    from apps.case.models.laboratory import LaboratoryModel
 
 
 class CaseNumberConfiguration(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
@@ -164,6 +166,12 @@ class Case(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
     case_classification_lookup: Mapped["LookupValuesModel"] = relationship(
         "LookupValuesModel", foreign_keys=[case_classification], lazy="joined"
     )
+    report_source: Mapped[List["ReportSourceModel"]] = relationship(
+        "ReportSourceModel", back_populates="case", cascade="all, delete-orphan"
+    )
+    report_duplicate: Mapped[List["ReportDuplicateModel"]] = relationship(
+        "ReportDuplicateModel", back_populates="case", cascade="all, delete-orphan"
+    )
     link_report: Mapped[List["LinkReportModel"]] = relationship(
         "LinkReportModel", back_populates="case", cascade="all, delete-orphan"
     )
@@ -190,6 +198,18 @@ class Case(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
     reporters: Mapped[List["ReporterInfoModel"]] = relationship(
         "ReporterInfoModel", back_populates="case", cascade="all, delete-orphan"
     )
+    aer_sources: Mapped[List["AERSourceModel"]] = relationship(
+        "AERSourceModel", back_populates="case", cascade="all, delete-orphan"
+    )
+    literatures: Mapped[List["CaseLiteratureModel"]] = relationship(
+        "CaseLiteratureModel", back_populates="case", cascade="all, delete-orphan"
+    )
+    laboratory_tests: Mapped[List["LaboratoryModel"]] = relationship(
+        "LaboratoryModel", back_populates="case", cascade="all, delete-orphan"
+    )
+    clinical_study: Mapped["CaseClinicalStudyModel"] = relationship(
+        "CaseClinicalStudyModel", back_populates="case", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         """String representation of the case."""
@@ -204,10 +224,15 @@ class LinkReportModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id"))
     link_report_number: Mapped[str | None] = mapped_column(String(50))
     link_aer_number: Mapped[str | None] = mapped_column(String(50))
-    reason_for_linking: Mapped[str | None] = mapped_column(String(50))
+    reason_for_linking: Mapped[str | None] = mapped_column(
+        ForeignKey("lookup_values_model.id", name="fk_cases_reason_for_linking")
+    )
 
     # Relationships
     case: Mapped["Case"] = relationship("Case", back_populates="link_report")
+    reason_for_linking_lookup: Mapped["LookupValuesModel"] = relationship(
+        "LookupValuesModel", foreign_keys=[reason_for_linking], lazy="joined"
+    )
 
 
 class DuplicateSourceModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
@@ -321,15 +346,18 @@ class SenderDiagnosisModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin)
 
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id"))
     reported_term: Mapped[str | None] = mapped_column(String(128))
-    meddra_term_id: Mapped[str | None] = mapped_column(
-        ForeignKey("meddra_terms.id", name="fk_cases_meddra_term")
-    )
+    
+    # MedDRA fields moved from MedDRA table
+    llt_code: Mapped[str | None] = mapped_column(String(8))
+    llt_description: Mapped[str | None] = mapped_column(String(256))
+    pt_code: Mapped[str | None] = mapped_column(String(8))
+    pt_description: Mapped[str | None] = mapped_column(String(256))
+    primary_soc_code: Mapped[str | None] = mapped_column(String(8))
+    primary_soc_description: Mapped[str | None] = mapped_column(String(256))
+    meddra_version: Mapped[str | None] = mapped_column(String(10))
 
     # relationships
     case: Mapped["Case"] = relationship("Case", back_populates="sender_diagnosis")
-    meddra_term: Mapped["MeddraTermModel"] = relationship(
-        "MeddraTermModel", foreign_keys=[meddra_term_id], lazy="joined"
-    )
 
 
 class SenderCommentsModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
@@ -338,8 +366,29 @@ class SenderCommentsModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
     __tablename__ = "sender_comments"
 
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id"))
-    comment_language: Mapped[str | None] = mapped_column(String(64))
+    comment_language: Mapped[str | None] = mapped_column(ForeignKey("lookup_values_model.id", name="fk_sender_comments_comment_language"))
     comment_text: Mapped[str | None] = mapped_column(String(128))
 
     # relationships
     case: Mapped["Case"] = relationship("Case", back_populates="sender_comments")
+    comment_language_lookup: Mapped["LookupValuesModel"] = relationship(
+        "LookupValuesModel", foreign_keys=[comment_language], lazy="joined"
+    )
+
+
+class AERSourceModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
+    """Model for AER source."""
+
+    __tablename__ = "aer_source"
+
+    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id"))
+    source_id: Mapped[str] = mapped_column(
+        ForeignKey("lookup_values_model.id", name="fk_aer_source_lookup")
+    )
+    is_primary_source: Mapped[bool] = mapped_column(default=False)
+
+    # relationships
+    case: Mapped["Case"] = relationship("Case", back_populates="aer_sources")
+    source: Mapped["LookupValuesModel"] = relationship(
+        "LookupValuesModel", foreign_keys=[source_id], lazy="joined"
+    )

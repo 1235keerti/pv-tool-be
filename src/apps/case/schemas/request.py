@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date
 from typing import Any, List, Optional
 
 from pydantic import Field, field_validator
@@ -7,6 +7,7 @@ from ulid import ULID
 from apps.case.exceptions import (
     DuplicateOrderingError,
     InvalidOrderingSequenceError,
+    InvalidULIDFormatError,
     MultipleSequenceTypesError,
 )
 from apps.case.types.component_types import ComponentType
@@ -17,6 +18,8 @@ from apps.document_intake.models.document_intake import (
 from constants import messages
 from core.types import DocumentType
 from core.utils.schema import CamelCaseModel
+from apps.case.types.common_types import ReporterTypeEnums
+from apps.master_modules.exception import InvalidRequestException
 
 
 class CaseIntakeHistoryFilter(CamelCaseModel):
@@ -208,26 +211,22 @@ class AdminInfoUpdate(CamelCaseModel):
             try:
                 ULID.from_str(v)
             except ValueError:
-                raise ValueError("Invalid ULID format")
+                raise InvalidULIDFormatError
         return v
+
+class AERSourceUpdate(CamelCaseModel):
+    """Schema for creating AER source."""
+
+    source_id: str
+    is_primary_source: bool = False
 
 
 class ReportSourceUpdate(CamelCaseModel):
-    """Schema for updating report source section."""
+    """Schema for updating report source."""
 
     type_of_report_id: Optional[str] = None
     report_source_id: Optional[str] = None
-
-    @field_validator("type_of_report_id", "report_source_id")
-    @classmethod
-    def validate_ulid(cls, v: Optional[str]) -> Optional[str]:
-        """Validate ULID format for ID if provided."""
-        if v is not None:
-            try:
-                ULID.from_str(v)
-            except ValueError:
-                raise ValueError("Invalid ULID format")
-        return v
+    aer_sources: Optional[List[AERSourceUpdate]] = None
 
 
 class ReportDuplicateUpdate(CamelCaseModel):
@@ -251,7 +250,7 @@ class ReportDuplicateUpdate(CamelCaseModel):
             try:
                 ULID.from_str(v)
             except ValueError:
-                raise ValueError("Invalid ULID format")
+                raise InvalidULIDFormatError
         return v
 
 
@@ -263,10 +262,10 @@ class LinkReportUpdate(CamelCaseModel):
     link_aer_number: Optional[str] = None
     reason_for_linking: Optional[str] = None
 
-    @field_validator("id")
+    @field_validator("id", "reason_for_linking")
     @classmethod
     def validate_ulid(cls, v: Optional[str]) -> Optional[str]:
-        """Validate ULID format for ID if provided."""
+        """Validate ULID format for ID and reason_for_linking if provided."""
         if v is not None:
             try:
                 ULID.from_str(v)
@@ -300,7 +299,7 @@ class CaseReportInformationUpdate(CamelCaseModel):
             try:
                 ULID.from_str(v)
             except ValueError:
-                raise ValueError("Invalid ULID format")
+                raise InvalidULIDFormatError
         return v
 
 
@@ -310,11 +309,14 @@ class SenderDiagnosisUpdate(CamelCaseModel):
     id: Optional[str] = None  # For updating existing entries
     reported_term: Optional[str] = None
     llt_code: Optional[str] = None
+    llt_description: Optional[str] = None
     pt_code: Optional[str] = None
+    pt_description: Optional[str] = None
     primary_soc_code: Optional[str] = None
+    primary_soc_description: Optional[str] = None
     meddra_version: Optional[str] = None
 
-    @field_validator("id", "llt_code", "pt_code", "primary_soc_code", "meddra_version")
+    @field_validator("id")
     @classmethod
     def validate_ulid(cls, v: Optional[str]) -> Optional[str]:
         """Validate ULID format for ID if provided."""
@@ -322,7 +324,7 @@ class SenderDiagnosisUpdate(CamelCaseModel):
             try:
                 ULID.from_str(v)
             except ValueError:
-                raise ValueError("Invalid ULID format")
+                raise InvalidULIDFormatError
         return v
 
 
@@ -342,6 +344,49 @@ class SenderCommentsUpdate(CamelCaseModel):
                 ULID.from_str(v)
             except ValueError:
                 raise ValueError("Invalid ULID format")
+        return v
+
+
+class ReporterInfoUpdate(CamelCaseModel):
+    """Schema for updating reporter information."""
+
+    id: Optional[str] = None  # For updating existing entries
+    role: Optional[ReporterTypeEnums] = None
+    primary_reporter: Optional[bool] = None
+    do_not_report_name: Optional[bool] = None
+    consent_to_contact: Optional[bool] = None
+    primary_source_req_submission: Optional[bool] = None
+    title: Optional[str] = None
+    last_name: Optional[str] = None
+    first_name: Optional[str] = None
+    middle_initial: Optional[str] = None
+    is_health_care_professional: Optional[bool] = None
+    is_hcp_manual: Optional[bool] = None
+    sex: Optional[str] = None
+    reporter_type: Optional[str] = None
+    department: Optional[str] = None
+    hospital_org_name: Optional[str] = None
+    highest_qualification: Optional[str] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    zip_code: Optional[str] = None
+    residence_phone: Optional[str] = None
+    office_phone: Optional[str] = None
+    fax_no: Optional[str] = None
+    email: Optional[str] = None
+    spain_state: Optional[str] = None
+    country: Optional[str] = None
+    
+
+    @field_validator("id", "spain_state", "country", "sex", "reporter_type")
+    @classmethod
+    def validate_ulid(cls, v: Optional[str]) -> Optional[str]:
+        """Validate ULID format for ID if provided."""
+        if v is not None:
+            try:
+                ULID.from_str(v)
+            except ValueError:
+                raise InvalidULIDFormatError
         return v
 
 
@@ -396,14 +441,79 @@ class CaseDetailsData(CamelCaseModel):
                         break
 
             if all_fields_empty:
-                raise ValueError("At least one section must be provided for update")
+                raise InvalidRequestException
 
         return v
 
 
-class CaseDetailsUpdate(CamelCaseModel):
-    """Schema for case details update request."""
+class CaseDetailsUpdateData(CamelCaseModel):
+    """Schema for case details update data."""
 
-    case_details: CaseDetailsData = Field(
-        ..., description="Case details containing all sections to update"
+    admin_info: Optional[AdminInfoUpdate] = None
+    link_report: Optional[List[LinkReportUpdate]] = None
+    duplicate_source: Optional[List[DuplicateSourceUpdate]] = None
+    report_duplicate: Optional[ReportDuplicateUpdate] = None
+    case_report_information: Optional[CaseReportInformationUpdate] = None
+    report_source: Optional[ReportSourceUpdate] = None
+    sender_diagnosis: Optional[List[SenderDiagnosisUpdate]] = None
+    sender_comments: Optional[List[SenderCommentsUpdate]] = None
+
+
+class CaseLiteratureUpdate(CamelCaseModel):
+    """Schema for updating case literature."""
+
+    id: Optional[str] = None
+    article_title: Optional[str] = None
+    journal_title: Optional[str] = None
+    publication_date: Optional[date] = None
+    edition: Optional[str] = None
+    literature_reference: Optional[str] = None
+    doi_name: Optional[str] = None
+    page_no: Optional[str] = None
+
+
+class CaseStudyRegistrationUpdate(CamelCaseModel):
+    """Schema for updating case study registration."""
+
+    id: Optional[str] = None
+    registration_number: Optional[str] = None
+    country: Optional[str] = None
+
+
+class CaseClinicalStudyUpdate(CamelCaseModel):
+    """Schema for updating case clinical study."""
+
+    id: Optional[str] = None
+    protocol_no: Optional[str] = None
+    eudract_no: Optional[str] = None
+    study_identification_fda: Optional[str] = None
+    study_identification_eudract: Optional[str] = None
+    study_type: Optional[str] = None
+    study_description: Optional[str] = None
+    patient_no: Optional[str] = None
+    treatment_arm: Optional[str] = None
+    code_broken_id: Optional[str] = None
+    primary_test_compound: Optional[str] = None
+    study_phase: Optional[str] = None
+    other_examination_details: Optional[str] = None
+    site_no: Optional[str] = None
+    randomization_no: Optional[str] = None
+    center_no: Optional[str] = None
+    study_design: Optional[str] = None
+    blinding_technique: Optional[str] = None
+    study_registrations: Optional[List[CaseStudyRegistrationUpdate]] = None
+
+
+class CaseDetailsUpdate(CamelCaseModel):
+    """Schema for updating case details."""
+
+    case_details: Optional[CaseDetailsUpdateData] = None
+    reporter_info: Optional[List[ReporterInfoUpdate]] = Field(
+        None, description="Reporter information updates"
+    )
+    literatures: Optional[List[CaseLiteratureUpdate]] = Field(
+        None, description="Literature updates"
+    )
+    clinical_study: Optional[CaseClinicalStudyUpdate] = Field(
+        None, description="Clinical study update"
     )

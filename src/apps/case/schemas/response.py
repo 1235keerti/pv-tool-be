@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date
 from typing import List, Optional
 
 from pydantic import ConfigDict, Field
@@ -96,12 +96,20 @@ class ClientResponse(CamelCaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AERSourceResponse(CamelCaseModel):
+    """Response schema for AER source."""
+
+    id: str
+    is_primary_source: bool
+    source: Optional[LookupValueResponse] = None
+    model_config = ConfigDict(from_attributes=True)
+    
 class ReportSourceResponse(CamelCaseModel):
     """Response schema for report source details."""
 
-    # Include lookup value details
     type_of_report: Optional[LookupValueResponse] = None
     report_source: Optional[LookupValueResponse] = None
+    aer_sources: Optional[List[AERSourceResponse]] = None
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -128,7 +136,8 @@ class LinkReportResponse(CamelCaseModel):
     id: str
     link_report_number: Optional[str] = None
     link_aer_number: Optional[str] = None
-    reason_for_linking: Optional[str] = None
+    reason_for_linking_lookup: Optional[LookupValueResponse] = None
+
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -170,13 +179,12 @@ class CaseReportInformationResponse(CamelCaseModel):
     locked_reason: Optional[str] = None
     additional_documents: bool = False
     reason_for_nullification: Optional[str] = None
-    deletion_status: Optional[str] = None
-    comment_for_deletion: Optional[str] = None
 
     # Include lookup value details
     aer_status: Optional[LookupValueResponse] = None
     report_for_nullification_lookup: Optional[LookupValueResponse] = None
     deletion_status_lookup: Optional[LookupValueResponse] = None
+    comment_for_deletion_lookup: Optional[LookupValueResponse] = None
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -196,26 +204,121 @@ class SenderDiagnosisResponse(CamelCaseModel):
 
     id: Optional[str] = None
     reported_term: Optional[str] = None
-    meddra_term_id: Optional[str] = None
-    meddra_term: Optional[MeddraTermResponse] = None
+    
+    # MedDRA fields
+    llt_code: Optional[str] = None
+    llt_description: Optional[str] = None
+    pt_code: Optional[str] = None
+    pt_description: Optional[str] = None
+    primary_soc_code: Optional[str] = None
+    primary_soc_description: Optional[str] = None
+    meddra_version: Optional[str] = None
+
     model_config = ConfigDict(from_attributes=True)
 
 
 class SenderCommentsResponse(CamelCaseModel):
-    """Response schema for sender comments details."""
+    """Response schema for sender comments."""
 
-    comment_language: Optional[str] = None
+    id: str
+    comment_language: Optional[LookupValueResponse] = None
     comment_text: Optional[str] = None
+
     model_config = ConfigDict(from_attributes=True)
 
 
-class CaseDetailsResponse(CamelCaseModel):
-    """Response schema for case details."""
+class ReporterInfoResponse(CamelCaseModel):
+    """Response schema for reporter information."""
+
+    id: str
+    role: Optional[str] = None
+    primary_reporter: bool = False
+    do_not_report_name: bool = False
+    consent_to_contact: bool = False
+    primary_source_req_submission: bool = False
+    title: Optional[str] = None
+    last_name: Optional[str] = None
+    first_name: Optional[str] = None
+    middle_initial: Optional[str] = None
+    is_health_care_professional: bool = False
+    is_hcp_manual: bool = False
+    hospital_org_name: Optional[str] = None
+    highest_qualification: Optional[str] = None
+    department: Optional[str] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    zip_code: Optional[str] = None
+    residence_phone: Optional[str] = None
+    office_phone: Optional[str] = None
+    fax_no: Optional[str] = None
+    email: Optional[str] = None
+    spain_state: Optional[LookupValueResponse] = None
+    country: Optional[LookupValueResponse] = None
+    sex: Optional[LookupValueResponse] = None
+    reporter_type: Optional[LookupValueResponse] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CaseLiteratureResponse(CamelCaseModel):
+    """Response schema for case literature."""
+
+    id: str
+    article_title: Optional[str] = None
+    journal_title: Optional[str] = None
+    publication_date: Optional[date] = None
+    edition: Optional[str] = None
+    literature_reference: Optional[str] = None
+    doi_name: Optional[str] = None
+    page_no: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CaseStudyRegistrationResponse(CamelCaseModel):
+    """Response schema for case study registration."""
+
+    id: str
+    registration_number: Optional[str] = None
+    country: Optional[LookupValueResponse] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CaseClinicalStudyResponse(CamelCaseModel):
+    """Response schema for case clinical study."""
+
+    id: str
+    protocol_no: Optional[str] = None
+    eudract_no: Optional[str] = None
+    study_identification_fda: Optional[str] = None
+    study_identification_eudract: Optional[str] = None
+    study_description: Optional[str] = None
+    patient_no: Optional[str] = None
+    treatment_arm: Optional[str] = None
+    code_broken: Optional[LookupValueResponse] = None
+    primary_test_compound: Optional[str] = None
+    other_examination_details: Optional[str] = None
+    site_no: Optional[str] = None
+    randomization_no: Optional[str] = None
+    center_no: Optional[str] = None
+
+    # Lookup value responses
+    study_type_lookup: Optional[LookupValueResponse] = None
+    study_phase_lookup: Optional[LookupValueResponse] = None
+    study_design_lookup: Optional[LookupValueResponse] = None
+    blinding_technique_lookup: Optional[LookupValueResponse] = None
+
+    study_registrations: Optional[List[CaseStudyRegistrationResponse]] = None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CaseDetails(CamelCaseModel):
+    """Response schema for case details section."""
 
     id: str
     case_number: str
-
-    # Organize data by sections
     admin_info: AdminInfoResponse
     link_report: Optional[List[LinkReportResponse]] = None
     duplicate_source: Optional[List[DuplicateSourceResponse]] = None
@@ -224,5 +327,16 @@ class CaseDetailsResponse(CamelCaseModel):
     report_source: Optional[ReportSourceResponse] = None
     sender_diagnosis: Optional[List[SenderDiagnosisResponse]] = None
     sender_comments: Optional[List[SenderCommentsResponse]] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CaseDetailsResponse(CamelCaseModel):
+    """Response schema for case details."""
+
+    case_details: CaseDetails
+    reporter_info: Optional[List[ReporterInfoResponse]] = None
+    literatures: Optional[List[CaseLiteratureResponse]] = None
+    clinical_study: Optional[CaseClinicalStudyResponse] = None
 
     model_config = ConfigDict(from_attributes=True)

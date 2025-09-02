@@ -20,3 +20,5 @@ MAX_PROMPT_LENGTH = 50
 MAX_SEPARATOR_LENGTH = 10
 LOOKUP_VALUE_NOT_FOUND = "Lookup value not found"
 CASE_DETAILS_UPDATED_SUCCESSFULLY = "Case details updated successfully"
+INVALID_ULID_FORMAT = "Invalid ULID format"
+DUPLICATE_SOURCE_ID = "Duplicate source_id found in AER sources"

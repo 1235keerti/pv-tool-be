@@ -8,3 +8,13 @@ class ReporterTypeEnums(StrEnum):
     INVESIGATOR = "INVESIGATOR"
     AUTHOR = "AUTHOR"
     PATIENT = "PATIENT"
+
+class HealthCareProfessionalTypeEnums(StrEnum):
+    """Health care professional type enums"""
+
+    PHARMACIST = "PHARMACIST"
+    DENTIST = "DENTIST"
+    NURSE = "NURSE"
+    PHYSICIAN = "PHYSICIAN"
+    PHYSICIAN_GENERAL_PRACTICE = "PHYSICIAN(GENERAL PRACTICE)"    
+    
