@@ -81,16 +81,10 @@ class Users(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
         cascade="all, delete-orphan",
     )
 
-    audit_session_from_user: Mapped[List["AuditSession"]] = relationship(
+    audit_session_created_by_user: Mapped[List["AuditSession"]] = relationship(
         "AuditSession",
-        back_populates="from_user",
-        primaryjoin="Users.id == AuditSession.from_user_id",
-    )
-
-    audit_session_to_user: Mapped[List["AuditSession"]] = relationship(
-        "AuditSession",
-        back_populates="to_user",
-        primaryjoin="Users.id == AuditSession.to_user_id",
+        back_populates="created_by_user",
+        primaryjoin="Users.id == AuditSession.created_by",
     )
 
     def __str__(self) -> str:

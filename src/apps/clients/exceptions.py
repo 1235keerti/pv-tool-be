@@ -29,3 +29,9 @@ class InvalidEncryptedDataError(BadRequestError):
     """Custom exception for User already assigned error."""
 
     message = ClientMessage.INVALID_ENCRYPTED_DATA
+
+
+class ClientForbiddenError(BadRequestError):
+    """Custom exception for representing a Forbidden (HTTP 403) error."""
+
+    message = ClientMessage.CLIENT_FORBIDDEN

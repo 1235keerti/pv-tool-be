@@ -8,6 +8,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from apps.clients.exceptions import ClientForbiddenError
 from apps.clients.models.clients import Clients
 from apps.clients.schemas.request import (
     CreateClientRequest,
@@ -51,7 +52,9 @@ class ClientService:
         Get all public clients.
         """
         clients = await self.session.scalars(
-            select(Clients).where(and_(Clients.deleted_at.is_(None), Clients.is_active))
+            select(Clients)
+            .where(and_(Clients.deleted_at.is_(None), Clients.is_active))
+            .order_by(Clients.created_at.desc())
         )
         return [
             GlobalClientResponse(id=client.id, name=client.name) for client in clients
@@ -184,17 +187,6 @@ class ClientService:
                     message=f"Client with name '{client_data.name}' already exists"
                 )
 
-        if client_data.code and client_data.code != client.code:
-            existing = await self.session.scalar(
-                select(Clients).where(
-                    and_(Clients.code == client_data.code, Clients.id != client_id)
-                )
-            )
-            if existing:
-                raise ConflictError(
-                    message=f"Client with code '{client_data.code}' already exists"
-                )
-
         # Update media if provided
         if client_data.media:
             if client.media_id:
@@ -230,8 +222,6 @@ class ClientService:
                     model=Clients,
                     existing_id=client_id,
                 )
-        if client_data.code is not None:
-            client.code = client_data.code
         if client_data.description is not None:
             client.description = client_data.description
         if client_data.meta_data is not None:
@@ -281,7 +271,7 @@ class ClientService:
             else:
                 query = query.order_by(sort_field.asc())
         else:
-            query = query.order_by(Clients.name.asc())
+            query = query.order_by(Clients.created_at.desc())
 
         # Apply pagination
         pagination_params = Params(page=params.page, size=params.size)
@@ -333,11 +323,14 @@ class ClientService:
         )
 
     async def change_client_status(
-        self, client_id: str, current_user_id: str
+        self, client_id: str, current_user_id: str, logged_in_client_id: str
     ) -> ClientStatusResponse:
         """
         Change the status of a client.
         """
+        if logged_in_client_id == client_id:
+            raise ClientForbiddenError()
+
         client = await self.get_client_by_id(client_id)
         if client.is_active:
             client.is_active = False

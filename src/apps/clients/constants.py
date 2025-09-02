@@ -16,3 +16,4 @@ class ClientMessage(StrEnum):
     INVALID_ENCRYPTED_DATA = "Invalid encrypted data."
     CLIENT_CREATED = "Client created successfully"
     CLIENT_UPDATED = "Client updated successfully"
+    CLIENT_FORBIDDEN = "You are not authorized to change the status of this client"
