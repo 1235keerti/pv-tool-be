@@ -360,7 +360,7 @@ class SystemAuditTrialService:
         self,
         from_date: OptionalType[datetime] = None,
         to_date: OptionalType[datetime] = None,
-        module_name: OptionalType[str] = None,
+        module_name: OptionalType[str | None] = None,
         operation_type: OptionalType[str] = None,
         from_user_id: OptionalType[str] = None,
         record_id: OptionalType[str] = None,
@@ -444,6 +444,25 @@ class SystemAuditTrialService:
                     load_only(CompanyProduct.id, CompanyProduct.slug)
                 )
             )
+        else:
+            # If module name is not provided, load all module references
+            query = query.options(
+                selectinload(AuditSession.client_ref).options(
+                    load_only(Clients.id, Clients.name)
+                ),
+                selectinload(AuditSession.user_ref).options(
+                    load_only(Users.id, Users.email)
+                ),
+                selectinload(AuditSession.role_ref).options(
+                    load_only(Roles.id, Roles.name)
+                ),
+                selectinload(AuditSession.active_substance_ref).options(
+                    load_only(ActiveSubstance.id, ActiveSubstance.slug)
+                ),
+                selectinload(AuditSession.company_product_ref).options(
+                    load_only(CompanyProduct.id, CompanyProduct.slug)
+                ),
+            )
 
         # ... add more as you introduce refs
 
@@ -462,7 +481,7 @@ class SystemAuditTrialService:
         self,
         from_date: datetime,
         to_date: datetime,
-        module_name: AuditLogModule,
+        module_name: AuditLogModule | None = None,
         operation_type: OptionalType[AuditLogOperationType] = None,
         from_user_id: OptionalType[str] = None,
         record_id: OptionalType[str] = None,
@@ -553,7 +572,7 @@ class SystemAuditTrialService:
         self,
         from_date: datetime,
         to_date: datetime,
-        module_name: AuditLogModule,
+        module_name: AuditLogModule | None = None,
         operation_type: OptionalType[AuditLogOperationType] = None,
         from_user_id: OptionalType[str] = None,
         record_id: OptionalType[str] = None,
