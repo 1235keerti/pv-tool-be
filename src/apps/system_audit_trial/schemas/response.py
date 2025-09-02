@@ -9,6 +9,7 @@ from core.utils.schema import CamelCaseModel
 
 class AuditRecordRef(CamelCaseModel):
     """Schema for record reference details."""
+
     id: str | None = Field(None, description="Referenced record ID")
     name: str | None = Field(None, description="Referenced record name")
 
