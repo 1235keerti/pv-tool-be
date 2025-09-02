@@ -54,7 +54,7 @@ from apps.users.schemas.response import (
     UserStatusResponse,
 )
 from config import settings
-from constants import DATE_ONLY
+from constants import DATETIME_READABLE
 from constants.messages import INVALID_TOKEN, SUCCESS, UNAUTHORIZED
 from core.auth import access
 from core.common_helpers import create_tokens
@@ -276,17 +276,13 @@ class UserService:
             query = query.join(UserRoleLink, Users.id == UserRoleLink.user_id)
 
         if role_id:
-            query = (
-                query
-                .join(Roles, UserRoleLink.role_id == Roles.id)
-                .where(Roles.id == role_id)
+            query = query.join(Roles, UserRoleLink.role_id == Roles.id).where(
+                Roles.id == role_id
             )
 
         if client_search_id:
-            query = (
-                query
-                .join(Clients, UserRoleLink.client_id == Clients.id)
-                .where(Clients.id == client_search_id)
+            query = query.join(Clients, UserRoleLink.client_id == Clients.id).where(
+                Clients.id == client_search_id
             )
 
         if is_active is not None:
@@ -1176,7 +1172,11 @@ class UserService:
                     "Status",
                     "Active" if user.is_active else "Inactive",
                     "Created",
-                    user.created_at.strftime(DATE_ONLY) if user.created_at else "N/A",
+                    (
+                        user.created_at.strftime(DATETIME_READABLE)
+                        if user.created_at
+                        else "N/A"
+                    ),
                 ],
             ]
 

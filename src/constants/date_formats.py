@@ -17,7 +17,7 @@ TIME_ONLY_NO_SECONDS = "%H:%M"
 
 # Combined date and time formats
 DATETIME_FILENAME = "%Y%m%d_%H%M%S"  # Used for file naming (e.g., 20241201_143022)
-DATETIME_READABLE = "%Y-%m-%d %H:%M:%S"
+DATETIME_READABLE = "%d-%m-%Y"  # DD-MM-YYYY
 DATETIME_READABLE_NO_SECONDS = "%Y-%m-%d %H:%M"
 
 # Short formats
