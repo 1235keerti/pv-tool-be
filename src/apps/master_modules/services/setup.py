@@ -678,6 +678,7 @@ class SetupService:
         # Fetch all values for these lookups
         values_result = await self.session.execute(
             select(
+                LookupValuesModel.id,
                 LookupValuesModel.lookup_model_id,
                 LookupValuesModel.name,
                 LookupValuesModel.e2b_code_r2,
@@ -693,12 +694,13 @@ class SetupService:
             lookup_id: slug for slug, lookup_id in lookup_id_by_slug.items()
         }
 
-        for lookup_model_id, name, r2, r3, is_active in values_result.all():
+        for id, lookup_model_id, name, r2, r3, is_active in values_result.all():
             slug = slug_by_lookup_id.get(lookup_model_id)
             if not slug:
                 continue
             slug_to_values[slug].append(
                 {
+                    "id": id,
                     "value": name,
                     "e2b_code_r2": r2 or "",
                     "e2b_code_r3": r3 or "",
