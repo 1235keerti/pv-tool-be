@@ -32,6 +32,7 @@ from apps.users.services import UserService
 from apps.users.utils import current_user, permission_required
 from constants import DATETIME_FILENAME
 from constants.messages import STATUS_CHANGED_REASON
+from core.common_helpers import format_client_roles
 from core.db import async_session
 from core.utils.schema import BaseResponse
 
@@ -434,8 +435,8 @@ async def assign_user_clients(
             record_id=user_id,
             session_record_name=existing_user.email,
             module_name=AuditLogModule.USERS,
-            old_data=old_data,
-            new_data=new_data,
+            old_data=format_client_roles(old_data, "old"),
+            new_data=format_client_roles(new_data, "new"),
             reason="User client assignments updated",
             record_name=existing_user.email,
         )
