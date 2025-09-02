@@ -80,12 +80,13 @@ async def create_user(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=result.id,
+            record_id=result.id,
+            session_record_name=result.email,
             module_name=AuditLogModule.USERS,
             old_data=None,
             new_data=body.model_dump(),
-            reason="",
-            record_name=f"{body.first_name} {body.last_name}",
+            reason="New user created",
+            record_name=result.email,
         )
     except Exception as e:
         # Log the audit trail error but don't fail the main operation
@@ -342,12 +343,13 @@ async def update_user(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=result.id,
+            record_id=result.id,
+            session_record_name=result.email,
             module_name=AuditLogModule.USERS,
             old_data=old_data,
             new_data=body.model_dump(),
             reason=body.reason,
-            record_name=f"{body.first_name or existing_user.first_name} {body.last_name or existing_user.last_name}",
+            record_name=result.email,
         )
     except Exception as e:
         # Log the audit trail error but don't fail the main operation
@@ -429,12 +431,13 @@ async def assign_user_clients(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=user_id,
+            record_id=user_id,
+            session_record_name=existing_user.email,
             module_name=AuditLogModule.USERS,
             old_data=old_data,
             new_data=new_data,
-            reason="Client assignments updated",
-            record_name=f"{existing_user.first_name} {existing_user.last_name}",
+            reason="User client assignments updated",
+            record_name=existing_user.email,
         )
     except Exception as e:
         # Log the audit trail error but don't fail the main operation
@@ -490,7 +493,8 @@ async def change_user_status(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=user_id,
+            record_id=user_id,
+            session_record_name=existing_user.email,
             module_name=AuditLogModule.USERS,
             old_data=old_data,
             new_data={
@@ -498,7 +502,7 @@ async def change_user_status(
                 "reason": STATUS_CHANGED_REASON,
             },
             reason=STATUS_CHANGED_REASON,
-            record_name=f"{existing_user.first_name} {existing_user.last_name}",
+            record_name=existing_user.email,
         )
     except Exception as e:
         # Log the audit trail error but don't fail the main operation

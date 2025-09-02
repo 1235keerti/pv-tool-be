@@ -16,10 +16,12 @@ from fastapi import (
 )
 from fastapi_pagination import Page, Params
 from sqlalchemy import select
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import selectinload
 
 from apps.company_product.constants import CompanyProductMessage, CompanyProductSortBy
-from apps.company_product.models.company_product import CompanyProductActiveSubstanceLink
+from apps.company_product.models.company_product import (
+    CompanyProductActiveSubstanceLink,
+)
 from apps.company_product.schemas.request import (
     CreateCompanyProductRequest,
     UpdateCompanyProductRequest,
@@ -103,7 +105,9 @@ async def create_company_product(
         .where(CompanyProductActiveSubstanceLink.company_product_id == result.id)
         .options(selectinload(CompanyProductActiveSubstanceLink.active_substance))
     )
-    active_substance_ids = [substance.active_substance.slug for substance in active_substance_ids]
+    active_substance_ids = [
+        substance.active_substance.slug for substance in active_substance_ids
+    ]
 
     new_data = {
         "type_of_product": result.type_of_product_rel.name,
@@ -124,12 +128,13 @@ async def create_company_product(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=None,
+            record_id=result.id,
+            session_record_name=result.slug,
             module_name=AuditLogModule.COMPANY_PRODUCT,
             old_data=None,
             new_data=new_data,
-            reason="",
-            record_name=f"{result.slug}",
+            reason="New company product created",
+            record_name=result.slug,
         )
     except Exception as e:
         logger.error(
@@ -186,7 +191,8 @@ async def import_company_products_excel(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=None,
+            record_id=None,
+            session_record_name="Company Product Excel Import",
             module_name=AuditLogModule.COMPANY_PRODUCT,
             old_data=None,
             new_data={"import_summary": result},
@@ -409,12 +415,13 @@ async def update_company_product(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=None,
+            record_id=result.id,
+            session_record_name=result.slug,
             module_name=AuditLogModule.COMPANY_PRODUCT,
             old_data=old_data,
             new_data=new_data,
             reason=body.reason,
-            record_name=f"{result.slug}",
+            record_name=result.slug,
         )
     except Exception as e:
         logger.error(
@@ -472,12 +479,13 @@ async def update_company_product_status(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=None,
+            record_id=company_product_id,
+            session_record_name=existing_company_product.slug,
             module_name=AuditLogModule.COMPANY_PRODUCT,
             old_data=old_data,
             new_data={"is_active": result.is_active},
             reason=STATUS_CHANGED_REASON,
-            record_name=f"{existing_company_product.slug}",
+            record_name=existing_company_product.slug,
         )
     except Exception as e:
         # Log the audit trail error but don't fail the main operation

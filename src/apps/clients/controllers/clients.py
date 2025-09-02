@@ -66,7 +66,8 @@ async def create_client(
     await audit_service.create_audit_trail(
         request=request,
         from_user_id=user.get("user").id,
-        to_user_id=None,
+        record_id=client.id,
+        session_record_name=client_data.name,
         module_name=AuditLogModule.CLIENTS,
         old_data=None,
         new_data=client_data.dict(),
@@ -222,7 +223,8 @@ async def update_client(
     await audit_service.create_audit_trail(
         request=request,
         from_user_id=user.get("user").id,
-        to_user_id=None,
+        record_id=client_id,
+        session_record_name=client_data.name,
         module_name=AuditLogModule.CLIENTS,
         old_data=old_data,
         new_data=client_data.dict(),
@@ -280,10 +282,11 @@ async def change_client_status(
     await audit_service.create_audit_trail(
         request=request,
         from_user_id=user.get("user").id,
-        to_user_id=None,
+        record_id=client_id,
+        session_record_name=existing_client.name,
         module_name=AuditLogModule.CLIENTS,
         old_data=old_data,
-        new_data={"is_active": existing_client.is_active, "reason": reason},
+        new_data={"is_active": existing_client.is_active},
         reason=reason,
         record_name=existing_client.name,
     )
