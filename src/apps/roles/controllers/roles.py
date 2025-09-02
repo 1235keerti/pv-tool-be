@@ -99,12 +99,13 @@ async def create_role(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=None,
+            record_id=role.id,
+            session_record_name=role.name,
             module_name=AuditLogModule.ROLE,
             old_data=None,
             new_data=new_data,
-            reason="",
-            record_name=body.name,
+            reason="New role created",
+            record_name=role.name,
         )
 
     except Exception as e:
@@ -288,12 +289,13 @@ async def update_role(
             await audit_service.create_audit_trail(
                 request=request,
                 from_user_id=user.get("user").id,
-                to_user_id=None,
+                record_id=role_id,
+                session_record_name=role_data.name,
                 module_name=AuditLogModule.ROLE,
                 old_data=old_data,
                 new_data=new_data,
-                reason="",
-                record_name=body.name,
+                reason=body.reason,
+                record_name=role_data.name,
             )
 
         except Exception as e:
@@ -353,13 +355,11 @@ async def change_role_status(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=None,
+            record_id=role_id,
+            session_record_name=record_name,
             module_name=AuditLogModule.ROLE,
             old_data=old_data,
-            new_data={
-                "is_active": not old_data.get("is_active", False),
-                "reason": STATUS_CHANGED_REASON,
-            },
+            new_data={"is_active": not old_data.get("is_active", False)},
             reason=STATUS_CHANGED_REASON,
             record_name=record_name,
         )

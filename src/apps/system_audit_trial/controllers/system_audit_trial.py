@@ -8,6 +8,7 @@ from fastapi_pagination import Params
 from apps.system_audit_trial.constants import AuditLogModule, AuditLogOperationType
 from apps.system_audit_trial.schemas import AuditLogsListResponse
 from apps.system_audit_trial.services import SystemAuditTrialService
+from apps.users.utils import permission_required
 from constants import DATETIME_FILENAME
 from core.utils.schema import BaseResponse
 
@@ -21,6 +22,7 @@ router = APIRouter(prefix="/system-audit-trail", tags=["System Audit Trail"])
     name="Get Audit Logs",
     description="Get paginated audit logs with filters and field changes",
     operation_id="get-audit-logs",
+    dependencies=[Depends(permission_required(["user"], ["user-management"]))],
 )
 async def get_audit_logs(
     param: Annotated[Params, Depends()],
@@ -31,7 +33,7 @@ async def get_audit_logs(
         AuditLogOperationType | None, Query(description="Filter by operation type")
     ] = None,
     from_user_id: Annotated[str | None, Query(description="Filter by user ID")] = None,
-    to_user_id: Annotated[str | None, Query(description="Filter by user ID")] = None,
+    record_id: Annotated[str | None, Query(description="Filter by record ID")] = None,
     service: Annotated[SystemAuditTrialService, Depends()] = None,
 ) -> BaseResponse[AuditLogsListResponse]:
     """
@@ -49,7 +51,7 @@ async def get_audit_logs(
         module_name: Filter by module name (e.g., "Users", "Clients", "Roles")
         operation_type: Filter by operation type (e.g., "Add", "Update", "Delete")
         from_user_id: Filter by user who performed the operation
-        to_user_id: Filter by user who received the operation
+        record_id: Filter by record ID
         param: Pagination parameters including page number and size
         service: SystemAuditTrialService instance
 
@@ -66,7 +68,7 @@ async def get_audit_logs(
         module_name=module_name,
         operation_type=operation_type,
         from_user_id=from_user_id,
-        to_user_id=to_user_id,
+        record_id=record_id,
         params=param,
     )
 
@@ -79,6 +81,7 @@ async def get_audit_logs(
     name="Export Audit Logs",
     description="Export audit logs to PDF format with filters",
     operation_id="export-audit-logs",
+    dependencies=[Depends(permission_required(["user"], ["user-management"]))],
 )
 async def export_audit_logs(
     from_date: Annotated[datetime, Query(description="Start date (YYYY-MM-DD)")],
@@ -88,7 +91,7 @@ async def export_audit_logs(
         AuditLogOperationType | None, Query(description="Filter by operation type")
     ] = None,
     from_user_id: Annotated[str | None, Query(description="Filter by user ID")] = None,
-    to_user_id: Annotated[str | None, Query(description="Filter by user ID")] = None,
+    record_id: Annotated[str | None, Query(description="Filter by record ID")] = None,
     service: Annotated[SystemAuditTrialService, Depends()] = None,
 ) -> StreamingResponse:
     """
@@ -103,7 +106,7 @@ async def export_audit_logs(
         module_name: Filter by module name (e.g., "Users", "Clients", "Roles")
         operation_type: Filter by operation type (e.g., "Add", "Update", "Delete")
         from_user_id: Filter by user who performed the operation
-        to_user_id: Filter by user who received the operation
+        record_id: Filter by record ID
         service: SystemAuditTrialService instance
 
     Returns:
@@ -120,7 +123,7 @@ async def export_audit_logs(
         module_name=module_name,
         operation_type=operation_type,
         from_user_id=from_user_id,
-        to_user_id=to_user_id,
+        record_id=record_id,
     )
 
     # Create filename with timestamp

@@ -6,16 +6,16 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Body, Depends, Path, Query, Request, status
 from fastapi_pagination import Page, Params
 
+from apps.company_product.constants import ActiveSubstanceMessage, ActiveSubstanceSortBy
 from apps.company_product.schemas.request import (
     CreateActiveSubstanceRequest,
     UpdateActiveSubstanceRequest,
 )
 from apps.company_product.schemas.response import (
-    ActiveSubstanceStatusResponse,
     ActiveSubstanceBaseResponse,
+    ActiveSubstanceStatusResponse,
 )
 from apps.company_product.services.active_substance import ActiveSubstanceService
-from apps.company_product.constants import ActiveSubstanceMessage, ActiveSubstanceSortBy
 from apps.system_audit_trial.constants import AuditLogModule
 from apps.system_audit_trial.services import SystemAuditTrialService
 from apps.users.utils import current_user, permission_required
@@ -67,7 +67,7 @@ async def create_active_substance(
         strength_value=body.strength_value,
         strength_unit_id=body.strength_unit_id,
         client_id=user.get("client_id"),
-        user_id=user.get("user").id
+        user_id=user.get("user").id,
     )
 
     # Create audit trail
@@ -75,17 +75,22 @@ async def create_active_substance(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=None,
+            record_id=result.id,
+            session_record_name=result.slug,
             module_name=AuditLogModule.ACTIVE_SUBSTANCE,
             old_data=None,
             new_data=body.model_dump(),
-            reason="",
+            reason="New active substance created",
             record_name=f"{result.slug}",
         )
     except Exception as e:
-        logger.error(f"Failed to create audit trail for active substance creation: {str(e)}")
+        logger.error(
+            f"Failed to create audit trail for active substance creation: {str(e)}"
+        )
 
-    return BaseResponse(data={'message': ActiveSubstanceMessage.ACTIVE_SUBSTANCE_CREATED})
+    return BaseResponse(
+        data={"message": ActiveSubstanceMessage.ACTIVE_SUBSTANCE_CREATED}
+    )
 
 
 @router.get(
@@ -99,13 +104,25 @@ async def create_active_substance(
 )
 async def get_active_substances(
     params: Annotated[Params, Depends()],
-    is_active: Annotated[Optional[bool], Query(description="Filter by active status")] = None,
-    ingredient_name: Annotated[Optional[str], Query(description="Filter by ingredient name")] = None,
+    is_active: Annotated[
+        Optional[bool], Query(description="Filter by active status")
+    ] = None,
+    ingredient_name: Annotated[
+        Optional[str], Query(description="Filter by ingredient name")
+    ] = None,
     term_id: Annotated[Optional[str], Query(description="Filter by term ID")] = None,
-    term_version_date_number: Annotated[Optional[str], Query(description="Filter by term version date number")] = None,
-    strength_value: Annotated[Optional[str], Query(description="Filter by strength value")] = None,
-    strength_unit_id: Annotated[Optional[str], Query(description="Filter by strength unit ID")] = None,
-    order_by: Annotated[Optional[ActiveSubstanceSortBy], Query(description="Order by field")] = None,
+    term_version_date_number: Annotated[
+        Optional[str], Query(description="Filter by term version date number")
+    ] = None,
+    strength_value: Annotated[
+        Optional[str], Query(description="Filter by strength value")
+    ] = None,
+    strength_unit_id: Annotated[
+        Optional[str], Query(description="Filter by strength unit ID")
+    ] = None,
+    order_by: Annotated[
+        Optional[ActiveSubstanceSortBy], Query(description="Order by field")
+    ] = None,
     service: Annotated[ActiveSubstanceService, Depends()] = None,
     user: Annotated[tuple[dict, str], Depends(current_user)] = None,
 ) -> BaseResponse[Page[ActiveSubstanceBaseResponse]]:
@@ -168,7 +185,9 @@ async def get_active_substance_by_id(
     Raises:
         ActiveSubstanceNotFoundError: If the active substance is not found
     """
-    result = await service.get_active_substance_by_id(active_substance_id, client_id=user.get("client_id"))
+    result = await service.get_active_substance_by_id(
+        active_substance_id, client_id=user.get("client_id")
+    )
 
     return BaseResponse(data=result)
 
@@ -211,7 +230,9 @@ async def update_active_substance(
     # Get old data for audit trail
     old_data = None
     try:
-        old_substance = await service.get_active_substance_by_id(active_substance_id, client_id=user.get("client_id"))
+        old_substance = await service.get_active_substance_by_id(
+            active_substance_id, client_id=user.get("client_id")
+        )
         old_data = {
             "ingredient_name": old_substance.ingredient_name,
             "term_id": old_substance.term_id,
@@ -231,7 +252,7 @@ async def update_active_substance(
         strength_value=body.strength_value,
         strength_unit_id=body.strength_unit_id,
         client_id=user.get("client_id"),
-        user_id=user.get("user").id
+        user_id=user.get("user").id,
     )
 
     # Create audit trail
@@ -239,17 +260,22 @@ async def update_active_substance(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=None,
+            record_id=active_substance_id,
+            session_record_name=result.slug,
             module_name=AuditLogModule.ACTIVE_SUBSTANCE,
             old_data=old_data,
             new_data=body.model_dump(exclude={"reason"}),
             reason=body.reason,
-            record_name=f"{result.slug}",
+            record_name=result.slug,
         )
     except Exception as e:
-        logger.error(f"Failed to create audit trail for active substance update: {str(e)}")
+        logger.error(
+            f"Failed to create audit trail for active substance update: {str(e)}"
+        )
 
-    return BaseResponse(data={'message': ActiveSubstanceMessage.ACTIVE_SUBSTANCE_UPDATED})
+    return BaseResponse(
+        data={"message": ActiveSubstanceMessage.ACTIVE_SUBSTANCE_UPDATED}
+    )
 
 
 @router.patch(
@@ -284,12 +310,13 @@ async def update_active_substance_status(
         ActiveSubstanceNotFoundError: If the active substance is not found
     """
     # Get existing active substance data for audit comparison
-    existing_active_substance = await service.get_active_substance_by_id(active_substance_id, client_id=user.get("client_id"))
+    existing_active_substance = await service.get_active_substance_by_id(
+        active_substance_id, client_id=user.get("client_id")
+    )
     old_data = {"is_active": existing_active_substance.is_active}
 
     result = await service.update_active_substance_status(
-        active_substance_id=active_substance_id,
-        user_id=user.get("user").id
+        active_substance_id=active_substance_id, user_id=user.get("user").id
     )
 
     # Create audit trail for user status change (with error handling)
@@ -297,14 +324,13 @@ async def update_active_substance_status(
         await audit_service.create_audit_trail(
             request=request,
             from_user_id=user.get("user").id,
-            to_user_id=None,
+            record_id=active_substance_id,
+            session_record_name=existing_active_substance.slug,
             module_name=AuditLogModule.ACTIVE_SUBSTANCE,
             old_data=old_data,
-            new_data={
-                "is_active": not old_data.get("is_active", False),
-            },
+            new_data={"is_active": not old_data.get("is_active", False)},
             reason=STATUS_CHANGED_REASON,
-            record_name=f"{existing_active_substance.slug}",
+            record_name=existing_active_substance.slug,
         )
     except Exception as e:
         # Log the audit trail error but don't fail the main operation

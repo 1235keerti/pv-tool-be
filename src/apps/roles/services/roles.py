@@ -309,6 +309,7 @@ class RoleService:
                 description=role.description,
                 role_metadata=role.meta_data,
                 is_active=role.is_active,
+                is_locked=role.is_locked,
                 modules=[],
             )
 
@@ -355,6 +356,7 @@ class RoleService:
                 description=role.description,
                 role_metadata=role.meta_data,
                 is_active=role.is_active,
+                is_locked=role.is_locked,
                 modules=[],
             )
 
@@ -369,6 +371,7 @@ class RoleService:
             description=role.description,
             role_metadata=role.meta_data,
             is_active=role.is_active,
+            is_locked=role.is_locked,
             modules=nested_modules,
         )
 

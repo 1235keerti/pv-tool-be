@@ -13,27 +13,30 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
-from apps.clients.models.clients import Clients
 from apps.clients.exceptions import ClientNotFoundError
-from apps.company_product.constants import CompanyProductMessage, CompanyProductSortBy
-from apps.company_product.constants import CompanyProductColumns, ActiveSubstanceColumns
+from apps.clients.models.clients import Clients
+from apps.company_product.constants import (
+    ActiveSubstanceColumns,
+    CompanyProductColumns,
+    CompanyProductMessage,
+    CompanyProductSortBy,
+)
 from apps.company_product.exception import EmptySheetException, InvalidSheetException
 from apps.company_product.exceptions.company_product import (
     ActiveSubstanceNotActiveError,
     ActiveSubstanceNotFoundError,
     CompanyProductNotFoundError,
-    DuplicateAuthorisationNumberError,
     DuplicateProductIdError,
-    InvalidBooleanFieldError,
     InvalidApprovalTypeError,
+    InvalidBooleanFieldError,
     InvalidCountryOfAuthorisationError,
     InvalidDateFormatError,
     InvalidFormOfAdminError,
+    InvalidLookupValueError,
     InvalidRouteOfAdministrationError,
     InvalidTypeOfProductError,
     MissingColumnsError,
     ProductIdNotFoundError,
-    InvalidLookupValueError,
 )
 from apps.company_product.models.active_substance import ActiveSubstance
 from apps.company_product.models.company_product import (
@@ -114,9 +117,7 @@ class CompanyProductService:
 
         # Check if all active substances exist and are active
         query = select(ActiveSubstance).where(
-            and_(
-                ActiveSubstance.id.in_(active_substance_ids)
-            )
+            and_(ActiveSubstance.id.in_(active_substance_ids))
         )
         active_substances = await self.session.scalars(query)
         active_substance_list = active_substances.all()
@@ -138,41 +139,42 @@ class CompanyProductService:
         Returns:
             A product ID of format "Product-client_code-00000"
         """
-        client = await self.session.scalar(select(Clients).where(Clients.id == client_id))
+        client = await self.session.scalar(
+            select(Clients).where(Clients.id == client_id)
+        )
         if not client:
             raise ClientNotFoundError()
-        
+
         # Find the highest existing product number for this client
         query = select(CompanyProduct.product_id).where(
             and_(
                 CompanyProduct.client_id == client_id,
-                CompanyProduct.product_id.like(f"Product-{client.code}-%")
+                CompanyProduct.product_id.like(f"Product-{client.code}-%"),
             )
         )
-        
+
         existing_product_ids = await self.session.scalars(query)
         existing_numbers = []
-        
+
         for product_id in existing_product_ids:
             try:
                 # Extract the number part from "Product-client_code-00000"
-                number_part = product_id.split('-')[-1]
+                number_part = product_id.split("-")[-1]
                 if number_part.isdigit():
                     existing_numbers.append(int(number_part))
             except (IndexError, ValueError):
                 continue
-        
+
         # Find the next available number
         if existing_numbers:
             next_number = max(existing_numbers) + 1
         else:
             next_number = 1
-        
+
         # Format as 5-digit zero-padded number
         formatted_number = f"{next_number:05d}"
-        
-        return f"Product-{client.code}-{formatted_number}"
 
+        return f"Product-{client.code}-{formatted_number}"
 
     async def _check_duplicate_product_id(
         self, product_id: str, company_product_id: str = None
@@ -213,9 +215,7 @@ class CompanyProductService:
         except ValueError:
             raise InvalidDateFormatError()
 
-    async def _generate_slug(
-        self, product_description: str, product_id: str
-    ) -> str:
+    async def _generate_slug(self, product_description: str, product_id: str) -> str:
         """
         Generate a unique slug for the company product.
 
@@ -226,9 +226,7 @@ class CompanyProductService:
         Returns:
             A unique slug for the company product
         """
-        return slugify(
-            f"{product_description}-{product_id}"
-        )
+        return slugify(f"{product_description}-{product_id}")
 
     async def _find_lookup_value_by_name(self, name: str) -> Optional[str]:
         """
@@ -289,11 +287,14 @@ class CompanyProductService:
             product_id = row[CompanyProductColumns.PRODUCT_ID]
             if product_id in product_ids:
                 raise DuplicateProductIdError()
-            
+
             product_ids.add(product_id)
 
             # Check Product Authorization and Marketing status values
-            for field in [CompanyProductColumns.PRODUCT_AUTHORIZATION, CompanyProductColumns.MARKETING_STATUS]:
+            for field in [
+                CompanyProductColumns.PRODUCT_AUTHORIZATION,
+                CompanyProductColumns.MARKETING_STATUS,
+            ]:
                 value = str(row[field]).strip().lower()
                 if value not in ["yes", "no"]:
                     raise InvalidBooleanFieldError()
@@ -398,7 +399,9 @@ class CompanyProductService:
                     marketing_status = await self._parse_boolean_field(
                         row[CompanyProductColumns.MARKETING_STATUS]
                     )
-                    is_active = await self._parse_boolean_field(row[CompanyProductColumns.STATUS])
+                    is_active = await self._parse_boolean_field(
+                        row[CompanyProductColumns.STATUS]
+                    )
 
                     # Generate product_id if not provided in Excel
                     product_id = row.get(CompanyProductColumns.PRODUCT_ID)
@@ -408,7 +411,9 @@ class CompanyProductService:
                     # Prepare values for upsert
                     values = {
                         "type_of_product": type_of_product_id,
-                        "product_description": row[CompanyProductColumns.PRODUCT_DESCRIPTION],
+                        "product_description": row[
+                            CompanyProductColumns.PRODUCT_DESCRIPTION
+                        ],
                         "authorisation_no": auth_no,
                         "country_of_authorisation_id": country_id,
                         "name_of_holder": row[CompanyProductColumns.NAME_OF_HOLDER],
@@ -419,7 +424,9 @@ class CompanyProductService:
                         "marketing_status": marketing_status,
                         "approval_type_id": approval_type_id,
                         "is_active": is_active,
-                        "slug": await self._generate_slug(row[CompanyProductColumns.PRODUCT_DESCRIPTION], product_id),
+                        "slug": await self._generate_slug(
+                            row[CompanyProductColumns.PRODUCT_DESCRIPTION], product_id
+                        ),
                         "product_id": product_id,
                         "synonym": row.get(CompanyProductColumns.SYNONYM),
                         "client_id": client_id,
@@ -457,7 +464,8 @@ class CompanyProductService:
                 except Exception as e:
                     company_products_errors.append(f"Row {index + 2}: {str(e)}")
                     logger.error(
-                        f"Error processing company product row {index + 2}: {str(e)}"
+                        f"Error processing company product row {index + 2}: {str(e)}",
+                        exc_info=True,
                     )
 
             # Process active substances
@@ -470,7 +478,9 @@ class CompanyProductService:
                     # Convert numeric values to strings
                     strength_value = str(row[ActiveSubstanceColumns.STRENGTH_NUMBER])
                     term_id = str(row[ActiveSubstanceColumns.TERM_ID])
-                    term_version_date_number = str(row[ActiveSubstanceColumns.TERM_ID_VERSION_DATE_NUMBER])
+                    term_version_date_number = str(
+                        row[ActiveSubstanceColumns.TERM_ID_VERSION_DATE_NUMBER]
+                    )
                     product_slug = row[
                         ActiveSubstanceColumns.COMPANY_PRODUCT_SLUG
                     ]  # Get product slug from Excel
@@ -488,7 +498,9 @@ class CompanyProductService:
                         select(Clients.code).where(Clients.id == client_id)
                     )
                     values = {
-                        "ingredient_name": row[ActiveSubstanceColumns.ACTIVE_INGREDIENTS],
+                        "ingredient_name": row[
+                            ActiveSubstanceColumns.ACTIVE_INGREDIENTS
+                        ],
                         "term_id": term_id,
                         "term_version_date_number": term_version_date_number,
                         "strength_value": strength_value,
@@ -584,13 +596,17 @@ class CompanyProductService:
             raise InvalidSheetException()
 
     async def _manage_active_substance_links(
-        self, company_product_id: str, active_substance_ids: list[str], user_id: str, is_update: bool = False
+        self,
+        company_product_id: str,
+        active_substance_ids: list[str],
+        user_id: str,
+        is_update: bool = False,
     ) -> None:
         """
         Create or update links between company product and active substances.
-        
+
         For create: Creates all links present in active_substance_ids
-        For update: 
+        For update:
         - Updates existing links (updated_at, updated_by)
         - Creates new links for incoming IDs not in existing links
         - Removes links for existing IDs not in incoming list
@@ -622,7 +638,9 @@ class CompanyProductService:
         existing_links = result.scalars().all()
 
         # Create sets for efficient lookup
-        existing_active_substance_ids = {link.active_substance_id for link in existing_links}
+        existing_active_substance_ids = {
+            link.active_substance_id for link in existing_links
+        }
         incoming_active_substance_ids = set(active_substance_ids)
 
         # Update existing links that are in the incoming list
@@ -633,8 +651,10 @@ class CompanyProductService:
                     update(CompanyProductActiveSubstanceLink)
                     .where(
                         and_(
-                            CompanyProductActiveSubstanceLink.company_product_id == company_product_id,
-                            CompanyProductActiveSubstanceLink.active_substance_id == active_substance_id,
+                            CompanyProductActiveSubstanceLink.company_product_id
+                            == company_product_id,
+                            CompanyProductActiveSubstanceLink.active_substance_id
+                            == active_substance_id,
                         )
                     )
                     .values(updated_at=datetime.now(), updated_by=user_id)
@@ -655,13 +675,12 @@ class CompanyProductService:
         # Remove links for existing IDs not in incoming list
         for active_substance_id in existing_active_substance_ids:
             if active_substance_id not in incoming_active_substance_ids:
-                delete_query = (
-                    delete(CompanyProductActiveSubstanceLink)
-                    .where(
-                        and_(
-                            CompanyProductActiveSubstanceLink.company_product_id == company_product_id,
-                            CompanyProductActiveSubstanceLink.active_substance_id == active_substance_id,
-                        )
+                delete_query = delete(CompanyProductActiveSubstanceLink).where(
+                    and_(
+                        CompanyProductActiveSubstanceLink.company_product_id
+                        == company_product_id,
+                        CompanyProductActiveSubstanceLink.active_substance_id
+                        == active_substance_id,
                     )
                 )
                 await self.session.execute(delete_query)
@@ -809,7 +828,7 @@ class CompanyProductService:
                         ActiveSubstance.id,
                         ActiveSubstance.ingredient_name,
                         ActiveSubstance.slug,
-                    ),
+                    )
                 ),
             )
             .where(CompanyProduct.id == company_product_id)
@@ -823,9 +842,7 @@ class CompanyProductService:
         # Build active substances response
         active_substances = [
             CompanyProductActiveSubstanceResponse(
-                id=a.id,
-                ingredient_name=a.ingredient_name,
-                slug=a.slug,
+                id=a.id, ingredient_name=a.ingredient_name, slug=a.slug
             )
             for a in (company_product.active_substances or [])
         ]
@@ -895,40 +912,44 @@ class CompanyProductService:
         Returns:
             Paginated list of CompanyProduct objects
         """
-        query = select(CompanyProduct).where(CompanyProduct.client_id == client_id).options(
-            # load only what you need from base table to reduce payload
-            load_only(
-                CompanyProduct.id,
-                CompanyProduct.type_of_product,
-                CompanyProduct.product_description,
-                CompanyProduct.product_id,
-                CompanyProduct.authorisation_no,
-                CompanyProduct.country_of_authorisation_id,
-                CompanyProduct.name_of_holder,
-                CompanyProduct.form_of_admin_id,
-                CompanyProduct.approval_start_date,
-                CompanyProduct.route_of_administration_id,
-                CompanyProduct.product_authorisation,
-                CompanyProduct.marketing_status,
-                CompanyProduct.approval_type_id,
-                CompanyProduct.slug,
-                CompanyProduct.is_active,
-                CompanyProduct.synonym,
-            ),
-            # lookups
-            selectinload(CompanyProduct.type_of_product_rel),
-            selectinload(CompanyProduct.country_of_authorisation),
-            selectinload(CompanyProduct.form_of_admin),
-            selectinload(CompanyProduct.route_of_administration),
-            selectinload(CompanyProduct.approval_type),
-            # M2M + nested lookup
-            selectinload(CompanyProduct.active_substances).options(
+        query = (
+            select(CompanyProduct)
+            .where(CompanyProduct.client_id == client_id)
+            .options(
+                # load only what you need from base table to reduce payload
                 load_only(
-                    ActiveSubstance.id,
-                    ActiveSubstance.ingredient_name,
-                    ActiveSubstance.slug,
+                    CompanyProduct.id,
+                    CompanyProduct.type_of_product,
+                    CompanyProduct.product_description,
+                    CompanyProduct.product_id,
+                    CompanyProduct.authorisation_no,
+                    CompanyProduct.country_of_authorisation_id,
+                    CompanyProduct.name_of_holder,
+                    CompanyProduct.form_of_admin_id,
+                    CompanyProduct.approval_start_date,
+                    CompanyProduct.route_of_administration_id,
+                    CompanyProduct.product_authorisation,
+                    CompanyProduct.marketing_status,
+                    CompanyProduct.approval_type_id,
+                    CompanyProduct.slug,
+                    CompanyProduct.is_active,
+                    CompanyProduct.synonym,
                 ),
-            ),
+                # lookups
+                selectinload(CompanyProduct.type_of_product_rel),
+                selectinload(CompanyProduct.country_of_authorisation),
+                selectinload(CompanyProduct.form_of_admin),
+                selectinload(CompanyProduct.route_of_administration),
+                selectinload(CompanyProduct.approval_type),
+                # M2M + nested lookup
+                selectinload(CompanyProduct.active_substances).options(
+                    load_only(
+                        ActiveSubstance.id,
+                        ActiveSubstance.ingredient_name,
+                        ActiveSubstance.slug,
+                    )
+                ),
+            )
         )
 
         # Filters
@@ -948,13 +969,17 @@ class CompanyProductService:
             )
         if country_of_authorisation_ids:
             conditions.append(
-                CompanyProduct.country_of_authorisation_id.in_(country_of_authorisation_ids)
+                CompanyProduct.country_of_authorisation_id.in_(
+                    country_of_authorisation_ids
+                )
             )
         if form_of_admin_ids:
             conditions.append(CompanyProduct.form_of_admin_id.in_(form_of_admin_ids))
         if active_substance_ids:
             conditions.append(
-                CompanyProduct.active_substances.any(ActiveSubstance.id.in_(active_substance_ids))
+                CompanyProduct.active_substances.any(
+                    ActiveSubstance.id.in_(active_substance_ids)
+                )
             )
         if conditions:
             query = query.where(and_(*conditions))
@@ -985,9 +1010,7 @@ class CompanyProductService:
         for cp in page.items:
             active_substances = [
                 CompanyProductActiveSubstanceResponse(
-                    id=asub.id,
-                    ingredient_name=asub.ingredient_name,
-                    slug=asub.slug,
+                    id=asub.id, ingredient_name=asub.ingredient_name, slug=asub.slug
                 )
                 for asub in (cp.active_substances or [])
             ]
@@ -1151,8 +1174,7 @@ class CompanyProductService:
         if product_description is not None:
             company_product.product_description = product_description
             company_product.slug = await self._generate_slug(
-                company_product.product_description,
-                company_product.product_id,
+                company_product.product_description, company_product.product_id
             )
         if authorisation_no is not None:
             company_product.authorisation_no = authorisation_no
