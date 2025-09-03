@@ -7,7 +7,7 @@ from core.utils.celery_worker import celery_app
 router = APIRouter(prefix="/health", tags=["Health"])
 
 
-@router.get("/worker/public", include_in_schema=True)
+@router.get("/worker/public", include_in_schema=False)
 async def worker_health_check():
     """
     Simple health check endpoint for the worker that doesn't require authentication.
