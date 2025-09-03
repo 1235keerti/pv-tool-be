@@ -29,6 +29,8 @@ from apps.case.schemas.request import (
 from apps.case.schemas.response import CaseIntakeHistoryItem
 from apps.case.types.component_types import ComponentType
 from apps.document_intake.models.document_intake import DocumentIntakeHistory
+from config import settings
+from core.aws_client import s3_client
 from core.db import db_session
 from core.utils import logger
 from core.utils.pagination import (
@@ -36,8 +38,6 @@ from core.utils.pagination import (
     PaginationParams,
     PaginationQueryBuilder,
 )
-from src.config import settings
-from src.core.aws_client import s3_client
 
 
 def _get_component_signature(
