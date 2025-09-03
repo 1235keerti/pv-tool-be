@@ -1373,6 +1373,7 @@ class CaseService:
             country_of_detection=case.country_of_detection,
             locally_expedited_lookup=case.locally_expedited_lookup,
             case_classification_lookup=case.case_classification_lookup,
+            previously_reported_lookup=case.previously_reported_lookup,
         )
 
         # Get report source if exists
@@ -1665,6 +1666,7 @@ class CaseService:
             "country_of_detection_id": admin_info.country_of_detection_id,
             "locally_expedited": admin_info.locally_expedited,
             "case_classification": admin_info.case_classification,
+            "previously_reported": admin_info.previously_reported,
         }
 
         await self._validate_lookup_values(lookup_fields)
