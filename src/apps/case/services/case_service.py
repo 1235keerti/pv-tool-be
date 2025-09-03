@@ -1,10 +1,12 @@
+import os
 from datetime import datetime
 from typing import Annotated, List, Optional, Union
 
-from fastapi import Depends
+from fastapi import Depends, UploadFile
 from sqlalchemy import and_, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
+from ulid import ULID
 
 from apps.case.exceptions import (
     ConfigurationNotFoundError,
@@ -28,11 +30,14 @@ from apps.case.schemas.response import CaseIntakeHistoryItem
 from apps.case.types.component_types import ComponentType
 from apps.document_intake.models.document_intake import DocumentIntakeHistory
 from core.db import db_session
+from core.utils import logger
 from core.utils.pagination import (
     PaginatedResponse,
     PaginationParams,
     PaginationQueryBuilder,
 )
+from src.config import settings
+from src.core.aws_client import s3_client
 
 
 def _get_component_signature(
@@ -639,3 +644,22 @@ class CaseService:
         return PaginatedResponse.create(
             items=response_items, total=result.total, params=pagination_params
         )
+
+    async def upload_file_to_s3(self, file: UploadFile) -> str:
+        """
+        Uploads the given file to S3 and returns the S3 object key (or URL if you prefer).
+        Implement your boto3 logic here.
+        """
+        try:
+            # Example shape you'll implement:
+            key = f"uploads/{ULID()}-{os.path.basename(file.filename)}"
+            s3_client.put_object(
+                Bucket=settings.AWS_S3_BUCKET,
+                Key=key,
+                Body=file.file,  # file.file is a file-like object
+                ContentType=file.content_type or "application/octet-stream",
+            )
+            return key
+        except Exception as e:
+            logger.error(f"Error uploading file to S3: {e}", exc_info=True)
+            raise e

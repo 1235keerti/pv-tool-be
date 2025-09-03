@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Path, Query, status
+from fastapi import APIRouter, Body, Depends, File, Path, Query, UploadFile, status
 
 from apps.case.schemas.request import CaseCreate, CaseIntakeHistoryFilter
 from apps.case.schemas.response import CaseIntakeHistoryItem, CaseResponse
@@ -101,6 +101,36 @@ async def list_case_processing_history(
         page_size=page_size,
     )
     return BaseResponse(data=await service.list_case_intake_history(filters))
+
+
+# These is just for testing purpose i will remove it.
+@router.post(
+    "/upload",
+    status_code=status.HTTP_200_OK,
+    response_model=BaseResponse[CaseResponse],
+    name="Upload File",
+    description="Upload a file",
+    operation_id="upload-file",
+    dependencies=[Depends(current_user)],
+)
+async def upload_file(
+    file: Annotated[UploadFile, File(...)], service: Annotated[CaseService, Depends()]
+) -> BaseResponse[dict]:
+    """
+    Accepts a multipart file and delegates upload to the S3 service.
+    Returns a success message and the uploaded object key (or URL).
+    """
+
+    # Run the (sync) boto3 upload in a thread so it won't block the event loop
+    s3_key = await service.upload_file_to_s3(file)
+
+    return BaseResponse(
+        {
+            "message": "File uploaded successfully.",
+            "key": s3_key,  # or "url": s3_url if your service returns a URL
+            "filename": file.filename,
+        }
+    )
 
 
 @router.get(
