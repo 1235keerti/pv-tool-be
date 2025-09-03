@@ -147,6 +147,9 @@ class Case(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
     config_id: Mapped[str | None] = mapped_column(
         ForeignKey("case_number_configurations.id")
     )
+    previously_reported: Mapped[str | None] = mapped_column(
+        ForeignKey("lookup_values_model.id", name="fk_cases_previously_reported")
+    )
     meta_data: Mapped[dict | None] = mapped_column(JSON)
 
     # Relationships
@@ -154,6 +157,9 @@ class Case(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
         "CaseNumberConfiguration", back_populates="cases"
     )
     client: Mapped["Clients"] = relationship("Clients", back_populates="cases")
+    previously_reported_lookup: Mapped["LookupValuesModel"] = relationship(
+        "LookupValuesModel", foreign_keys=[previously_reported], lazy="joined"
+    )
     primary_country: Mapped["LookupValuesModel"] = relationship(
         "LookupValuesModel", foreign_keys=[primary_country_id], lazy="joined"
     )
@@ -172,19 +178,16 @@ class Case(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
     report_duplicate: Mapped[List["ReportDuplicateModel"]] = relationship(
         "ReportDuplicateModel", back_populates="case", cascade="all, delete-orphan"
     )
+    case_numbers: Mapped["CaseNumbersModel"] = relationship(
+        "CaseNumbersModel", back_populates="case", cascade="all, delete-orphan"
+    )
     link_report: Mapped[List["LinkReportModel"]] = relationship(
         "LinkReportModel", back_populates="case", cascade="all, delete-orphan"
-    )
-    duplicate_source: Mapped[List["DuplicateSourceModel"]] = relationship(
-        "DuplicateSourceModel", back_populates="case", cascade="all, delete-orphan"
     )
     case_report_information: Mapped["CaseReportInformationModel"] = relationship(
         "CaseReportInformationModel",
         back_populates="case",
         cascade="all, delete-orphan",
-    )
-    report_duplicate: Mapped["ReportDuplicateModel"] = relationship(
-        "ReportDuplicateModel", back_populates="case", cascade="all, delete-orphan"
     )
     report_source: Mapped["ReportSourceModel"] = relationship(
         "ReportSourceModel", back_populates="case", cascade="all, delete-orphan"
@@ -235,25 +238,24 @@ class LinkReportModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
     )
 
 
-class DuplicateSourceModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
-    """Model for duplicate source."""
+class ReportDuplicateModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
+    """Model for report duplicate."""
 
-    __tablename__ = "duplicate_source"
+    __tablename__ = "report_duplicate"
 
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id"))
     duplicate_source: Mapped[str | None] = mapped_column(String(50))
     duplicate_number: Mapped[str | None] = mapped_column(String(50))
     # Relationships
-    case: Mapped["Case"] = relationship("Case", back_populates="duplicate_source")
+    case: Mapped["Case"] = relationship("Case", back_populates="report_duplicate")
 
 
-class ReportDuplicateModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
-    """Model for case number."""
+class CaseNumbersModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin):
+    """Model for case numbers."""
 
-    __tablename__ = "report_duplicate"
+    __tablename__ = "case_numbers"
 
     case_id: Mapped[str] = mapped_column(ForeignKey("cases.id"))
-    previously_reported: Mapped[bool] = mapped_column(default=False)
     safety_report_id: Mapped[str | None] = mapped_column(String(128))
     authority_no: Mapped[str | None] = mapped_column(String(128))
     company_no: Mapped[str | None] = mapped_column(String(128))
@@ -265,7 +267,7 @@ class ReportDuplicateModel(Base, ULIDPrimaryKeyMixin, TimeStampMixin, UserMixin)
     )
     fda_device_reference_numbers: Mapped[str | None] = mapped_column(String(128))
     # Relationships
-    case: Mapped["Case"] = relationship("Case", back_populates="report_duplicate")
+    case: Mapped["Case"] = relationship("Case", back_populates="case_numbers")
     first_sender_of_case: Mapped["LookupValuesModel"] = relationship(
         "LookupValuesModel", foreign_keys=[first_sender_of_case_id], lazy="joined"
     )

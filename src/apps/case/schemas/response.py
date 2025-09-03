@@ -3,6 +3,7 @@ from typing import List, Optional
 
 from pydantic import ConfigDict, Field
 
+from apps.case.types.common_types import CaseStatus
 from apps.case.types.component_types import ComponentType
 from apps.document_intake.models.document_intake import (
     DocumentIntakeSource,
@@ -115,9 +116,17 @@ class ReportSourceResponse(CamelCaseModel):
 
 
 class ReportDuplicateResponse(CamelCaseModel):
-    """Response schema for report duplicate details."""
+    """Response schema for duplicate source details."""
 
-    previously_reported: bool
+    id: Optional[str] = None
+    duplicate_source: Optional[str] = None
+    duplicate_number: Optional[str] = None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CaseNumbersResponse(CamelCaseModel):
+    """Response schema for case numbers details."""
+
     safety_report_id: Optional[str] = None
     authority_no: Optional[str] = None
     company_no: Optional[str] = None
@@ -152,20 +161,13 @@ class AdminInfoResponse(CamelCaseModel):
     initial_recieved_date: Optional[datetime] = None
     corporate_recieved_date: Optional[datetime] = None
     medically_confirmed: Optional[bool] = None
+    previously_reported_lookup: Optional[LookupValueResponse] = None
 
     # Include lookup value details
     primary_country: Optional[LookupValueResponse] = None
     country_of_detection: Optional[LookupValueResponse] = None
     locally_expedited_lookup: Optional[LookupValueResponse] = None
     case_classification_lookup: Optional[LookupValueResponse] = None
-    model_config = ConfigDict(from_attributes=True)
-
-
-class DuplicateSourceResponse(CamelCaseModel):
-    """Response schema for duplicate source details."""
-
-    duplicate_source: Optional[str] = None
-    duplicate_number: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -322,8 +324,8 @@ class CaseDetails(CamelCaseModel):
     case_number: str
     admin_info: AdminInfoResponse
     link_report: Optional[List[LinkReportResponse]] = None
-    duplicate_source: Optional[List[DuplicateSourceResponse]] = None
-    report_duplicate: Optional[ReportDuplicateResponse] = None
+    case_numbers: Optional[CaseNumbersResponse] = None
+    report_duplicate: Optional[List[ReportDuplicateResponse]] = None
     case_report_information: Optional[CaseReportInformationResponse] = None
     report_source: Optional[ReportSourceResponse] = None
     sender_diagnosis: Optional[List[SenderDiagnosisResponse]] = None
@@ -370,3 +372,29 @@ class CaseDetailsResponse(CamelCaseModel):
     laboratory_tests: Optional[List[LaboratoryResponse]] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CaseListItem(CamelCaseModel):
+    """Response schema for case list item."""
+
+    id: str = Field(..., description="Case ID")
+    case_number: str = Field(..., description="Case number")
+    version: str = Field(..., description="Case version")
+    status: CaseStatus = Field(..., description="Case status")
+    ird: Optional[datetime] = Field(None, description="Initial Receipt Date")
+    lrd: Optional[datetime] = Field(None, description="Latest Receipt Date")
+    locked: bool = Field(False, description="Whether the case is locked")
+    assigned_user: Optional[str] = Field(None, description="Assigned user")
+    seriousness: Optional[str] = Field(None, description="Case seriousness")
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CaseListResponse(CamelCaseModel):
+    """Response schema for case listing."""
+
+    items: list[CaseListItem] = Field(..., description="List of cases")
+    total: int = Field(..., description="Total number of cases")
+    page: int = Field(..., description="Current page number")
+    page_size: int = Field(..., description="Number of items per page")
+    total_pages: int = Field(..., description="Total number of pages")

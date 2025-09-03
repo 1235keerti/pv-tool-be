@@ -1,8 +1,8 @@
 """empty message
 
-Revision ID: e0622ea152ab
+Revision ID: 94f00c57c568
 Revises: b762772a490a
-Create Date: 2025-09-02 17:49:54.477861
+Create Date: 2025-09-03 16:45:51.292241
 
 """
 from alembic import op
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = 'e0622ea152ab'
+revision = '94f00c57c568'
 down_revision = 'b762772a490a'
 branch_labels = None
 depends_on = None
@@ -112,6 +112,30 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['updated_by'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
+    op.create_table('case_numbers',
+    sa.Column('case_id', sa.String(), nullable=False),
+    sa.Column('safety_report_id', sa.String(length=128), nullable=True),
+    sa.Column('authority_no', sa.String(length=128), nullable=True),
+    sa.Column('company_no', sa.String(length=128), nullable=True),
+    sa.Column('local_reference_number', sa.String(length=128), nullable=True),
+    sa.Column('mah_identification', sa.String(length=128), nullable=True),
+    sa.Column('other_reference_number', sa.String(length=128), nullable=True),
+    sa.Column('first_sender_of_case_id', sa.String(), nullable=True),
+    sa.Column('fda_device_reference_numbers', sa.String(length=128), nullable=True),
+    sa.Column('id', sa.String(), nullable=False),
+    sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
+    sa.Column('updated_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
+    sa.Column('deleted_at', sa.DateTime(), nullable=True),
+    sa.Column('created_by', sa.String(), nullable=True, comment='User ID who created this record'),
+    sa.Column('updated_by', sa.String(), nullable=True, comment='User ID who last updated this record'),
+    sa.Column('deleted_by', sa.String(), nullable=True, comment='User ID who soft deleted this record'),
+    sa.ForeignKeyConstraint(['case_id'], ['cases.id'], ),
+    sa.ForeignKeyConstraint(['created_by'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['deleted_by'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['first_sender_of_case_id'], ['lookup_values_model.id'], name='fk_cases_first_sender_of_case'),
+    sa.ForeignKeyConstraint(['updated_by'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
     op.create_table('case_report_information',
     sa.Column('case_id', sa.String(), nullable=False),
     sa.Column('aer_status_id', sa.String(), nullable=True),
@@ -141,23 +165,6 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['deleted_by'], ['users.id'], ),
     sa.ForeignKeyConstraint(['deletion_status'], ['lookup_values_model.id'], name='fk_cases_deletion_status'),
     sa.ForeignKeyConstraint(['report_for_nullification'], ['lookup_values_model.id'], name='fk_cases_report_for_nullification'),
-    sa.ForeignKeyConstraint(['updated_by'], ['users.id'], ),
-    sa.PrimaryKeyConstraint('id')
-    )
-    op.create_table('duplicate_source',
-    sa.Column('case_id', sa.String(), nullable=False),
-    sa.Column('duplicate_source', sa.String(length=50), nullable=True),
-    sa.Column('duplicate_number', sa.String(length=50), nullable=True),
-    sa.Column('id', sa.String(), nullable=False),
-    sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
-    sa.Column('updated_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
-    sa.Column('deleted_at', sa.DateTime(), nullable=True),
-    sa.Column('created_by', sa.String(), nullable=True, comment='User ID who created this record'),
-    sa.Column('updated_by', sa.String(), nullable=True, comment='User ID who last updated this record'),
-    sa.Column('deleted_by', sa.String(), nullable=True, comment='User ID who soft deleted this record'),
-    sa.ForeignKeyConstraint(['case_id'], ['cases.id'], ),
-    sa.ForeignKeyConstraint(['created_by'], ['users.id'], ),
-    sa.ForeignKeyConstraint(['deleted_by'], ['users.id'], ),
     sa.ForeignKeyConstraint(['updated_by'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
@@ -217,15 +224,8 @@ def upgrade() -> None:
     )
     op.create_table('report_duplicate',
     sa.Column('case_id', sa.String(), nullable=False),
-    sa.Column('previously_reported', sa.Boolean(), nullable=False),
-    sa.Column('safety_report_id', sa.String(length=128), nullable=True),
-    sa.Column('authority_no', sa.String(length=128), nullable=True),
-    sa.Column('company_no', sa.String(length=128), nullable=True),
-    sa.Column('local_reference_number', sa.String(length=128), nullable=True),
-    sa.Column('mah_identification', sa.String(length=128), nullable=True),
-    sa.Column('other_reference_number', sa.String(length=128), nullable=True),
-    sa.Column('first_sender_of_case_id', sa.String(), nullable=True),
-    sa.Column('fda_device_reference_numbers', sa.String(length=128), nullable=True),
+    sa.Column('duplicate_source', sa.String(length=50), nullable=True),
+    sa.Column('duplicate_number', sa.String(length=50), nullable=True),
     sa.Column('id', sa.String(), nullable=False),
     sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
     sa.Column('updated_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
@@ -236,7 +236,6 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['case_id'], ['cases.id'], ),
     sa.ForeignKeyConstraint(['created_by'], ['users.id'], ),
     sa.ForeignKeyConstraint(['deleted_by'], ['users.id'], ),
-    sa.ForeignKeyConstraint(['first_sender_of_case_id'], ['lookup_values_model.id'], name='fk_cases_first_sender_of_case'),
     sa.ForeignKeyConstraint(['updated_by'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
@@ -375,15 +374,17 @@ def upgrade() -> None:
     op.add_column('cases', sa.Column('locally_expedited', sa.String(), nullable=True))
     op.add_column('cases', sa.Column('medically_confirmed', sa.Boolean(), nullable=True))
     op.add_column('cases', sa.Column('case_classification', sa.String(), nullable=True))
+    op.add_column('cases', sa.Column('previously_reported', sa.String(), nullable=True))
     op.alter_column('cases', 'config_id',
                existing_type=sa.VARCHAR(),
                nullable=True)
     op.drop_constraint(op.f('cases_case_number_key'), 'cases', type_='unique')
     op.create_foreign_key('fk_cases_primary_country_id', 'cases', 'lookup_values_model', ['primary_country_id'], ['id'])
-    op.create_foreign_key('fk_cases_locally_expedited', 'cases', 'lookup_values_model', ['locally_expedited'], ['id'])
+    op.create_foreign_key('fk_cases_previously_reported', 'cases', 'lookup_values_model', ['previously_reported'], ['id'])
     op.create_foreign_key('fk_cases_country_of_detection_id', 'cases', 'lookup_values_model', ['country_of_detection_id'], ['id'])
     op.create_foreign_key('fk_cases_client_id', 'cases', 'clients', ['client_id'], ['id'])
     op.create_foreign_key('fk_cases_case_classification', 'cases', 'lookup_values_model', ['case_classification'], ['id'])
+    op.create_foreign_key('fk_cases_locally_expedited', 'cases', 'lookup_values_model', ['locally_expedited'], ['id'])
     op.drop_column('cases', 'version')
     # ### end Alembic commands ###
 
@@ -391,15 +392,17 @@ def upgrade() -> None:
 def downgrade() -> None:
     # ### commands auto generated by Alembic - please adjust! ###
     op.add_column('cases', sa.Column('version', sa.VARCHAR(length=50), autoincrement=False, nullable=False))
+    op.drop_constraint('fk_cases_locally_expedited', 'cases', type_='foreignkey')
     op.drop_constraint('fk_cases_case_classification', 'cases', type_='foreignkey')
     op.drop_constraint('fk_cases_client_id', 'cases', type_='foreignkey')
     op.drop_constraint('fk_cases_country_of_detection_id', 'cases', type_='foreignkey')
-    op.drop_constraint('fk_cases_locally_expedited', 'cases', type_='foreignkey')
+    op.drop_constraint('fk_cases_previously_reported', 'cases', type_='foreignkey')
     op.drop_constraint('fk_cases_primary_country_id', 'cases', type_='foreignkey')
     op.create_unique_constraint(op.f('cases_case_number_key'), 'cases', ['case_number'], postgresql_nulls_not_distinct=False)
     op.alter_column('cases', 'config_id',
                existing_type=sa.VARCHAR(),
                nullable=False)
+    op.drop_column('cases', 'previously_reported')
     op.drop_column('cases', 'case_classification')
     op.drop_column('cases', 'medically_confirmed')
     op.drop_column('cases', 'locally_expedited')
@@ -419,8 +422,8 @@ def downgrade() -> None:
     op.drop_table('report_duplicate')
     op.drop_table('link_report')
     op.drop_table('laboratory')
-    op.drop_table('duplicate_source')
     op.drop_table('case_report_information')
+    op.drop_table('case_numbers')
     op.drop_table('case_literature')
     op.drop_table('case_clinical_studies')
     op.drop_table('aer_source')

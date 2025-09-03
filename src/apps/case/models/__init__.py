@@ -3,9 +3,9 @@ from apps.case.models.case import (
     Case,
     CaseNumberComponent,
     CaseNumberConfiguration,
+    CaseNumbersModel,
     CaseReportInformationModel,
     CaseSequenceTracker,
-    DuplicateSourceModel,
     LinkReportModel,
     ReportDuplicateModel,
     ReportSourceModel,
@@ -23,7 +23,6 @@ from apps.case.models.reporter_info import ReporterInfoModel
 __all__ = [
     "Case",
     "LinkReportModel",
-    "DuplicateSourceModel",
     "CaseNumberConfiguration",
     "CaseNumberComponent",
     "CaseSequenceTracker",
@@ -38,4 +37,5 @@ __all__ = [
     "CaseStudyRegistrationModel",
     "AERSourceModel",
     "LaboratoryModel",
+    "CaseNumbersModel",
 ]

@@ -4,18 +4,22 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, Path, Query, status
+from fastapi_pagination import Page, Params
 
 from apps.case.schemas.request import (
     CaseCreate,
     CaseDetailsUpdate,
     CaseIntakeHistoryFilter,
+    CaseListFilter,
 )
 from apps.case.schemas.response import (
     CaseDetailsResponse,
     CaseIntakeHistoryItem,
+    CaseListItem,
     CaseResponse,
 )
 from apps.case.services.case_service import CaseService
+from apps.case.types.common_types import CaseStatus
 from apps.document_intake.models.document_intake import (
     DocumentIntakeSource,
     DocumentIntakeStatus,
@@ -63,6 +67,7 @@ async def create_case(
 )
 async def list_case_processing_history(
     service: Annotated[CaseService, Depends()],
+    params: Annotated[Params, Depends(Params)],
     processing_id: Annotated[
         str | None, Query(description="Filter by processing ID")
     ] = None,
@@ -79,8 +84,6 @@ async def list_case_processing_history(
     status: Annotated[
         DocumentIntakeStatus | None, Query(description="Filter by status")
     ] = None,
-    page: Annotated[int, Query(ge=1, description="Page number")] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100, description="Items per page")] = 10,
 ) -> BaseResponse[PaginatedResponse[CaseIntakeHistoryItem]]:
     """Get paginated list of case processing history with filters.
 
@@ -92,8 +95,7 @@ async def list_case_processing_history(
         date_of_intake_from: Filter by date of intake from
         document_type: Filter by document type
         status: Filter by status
-        page: Page number
-        page_size: Items per page
+        params: Pagination parameters
 
     Returns:
         BaseResponse containing paginated list of case processing history items
@@ -105,34 +107,32 @@ async def list_case_processing_history(
         date_of_intake_from=date_of_intake_from,
         code=code,
         status=status,
-        page=page,
-        page_size=page_size,
     )
-    return BaseResponse(data=await service.list_case_intake_history(filters))
+    return BaseResponse(data=await service.list_case_intake_history(filters, params))
 
 
-@router.get(
-    "/{case_number}",
-    status_code=status.HTTP_200_OK,
-    response_model=BaseResponse[CaseResponse],
-    name="Get Case",
-    description="Get a case by ID",
-    operation_id="get-case-by-number",
-)
-async def get_case(
-    case_number: Annotated[str, Path(..., description="Case number")],
-    service: Annotated[CaseService, Depends()],
-) -> BaseResponse[CaseResponse]:
-    """Get a case by ID.
+# @router.get(
+#     "/{case_number}",
+#     status_code=status.HTTP_200_OK,
+#     response_model=BaseResponse[CaseResponse],
+#     name="Get Case",
+#     description="Get a case by ID",
+#     operation_id="get-case-by-number",
+# )
+# async def get_case(
+#     case_number: Annotated[str, Path(..., description="Case number")],
+#     service: Annotated[CaseService, Depends()],
+# ) -> BaseResponse[CaseResponse]:
+#     """Get a case by ID.
 
-    Args:
-        case_number: ID of the case to retrieve
-        service: Case service instance
+#     Args:
+#         case_number: ID of the case to retrieve
+#         service: Case service instance
 
-    Returns:
-        BaseResponse containing the case details
-    """
-    return BaseResponse(data=await service.get_case(case_number))
+#     Returns:
+#         BaseResponse containing the case details
+#     """
+#     return BaseResponse(data=await service.get_case(case_number))
 
 
 @router.get(
@@ -191,3 +191,60 @@ async def update_case_details(
     return BaseResponse(
         data=await service.update_case_details(case_id=case_id, update_data=update_data)
     )
+
+
+@router.get(
+    "",
+    status_code=status.HTTP_200_OK,
+    response_model=BaseResponse[Page[CaseListItem]],
+    name="List Cases",
+    description="Get paginated list of cases with filters",
+    operation_id="list-cases",
+    dependencies=[Depends(current_user)],
+)
+async def list_cases(
+    service: Annotated[CaseService, Depends()],
+    params: Annotated[Params, Depends(Params)],
+    case_number: Annotated[
+        str | None, Query(description="Filter by case number")
+    ] = None,
+    status: Annotated[
+        CaseStatus | None, Query(description="Filter by case status")
+    ] = None,
+    ird_from: Annotated[
+        datetime | None, Query(description="Filter by IRD from date")
+    ] = None,
+    ird_to: Annotated[
+        datetime | None, Query(description="Filter by IRD to date")
+    ] = None,
+    lrd_from: Annotated[
+        datetime | None, Query(description="Filter by LRD from date")
+    ] = None,
+    lrd_to: Annotated[
+        datetime | None, Query(description="Filter by LRD to date")
+    ] = None,
+) -> BaseResponse[Page[CaseListItem]]:
+    """Get paginated list of cases with filters.
+
+    Args:
+        service: Case service instance
+        params: Pagination parameters
+        case_number: Filter by case number
+        status: Filter by case status
+        ird_from: Filter by IRD from date
+        ird_to: Filter by IRD to date
+        lrd_from: Filter by LRD from date
+        lrd_to: Filter by LRD to date
+
+    Returns:
+        BaseResponse containing paginated list of cases
+    """
+    filters = CaseListFilter(
+        case_number=case_number,
+        status=status,
+        ird_from=ird_from,
+        ird_to=ird_to,
+        lrd_from=lrd_from,
+        lrd_to=lrd_to,
+    )
+    return BaseResponse(data=await service.list_cases(filters, params))

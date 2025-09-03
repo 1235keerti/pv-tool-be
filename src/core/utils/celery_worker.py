@@ -290,6 +290,7 @@ def process_email_content(
                                             session=session,
                                             extraction_data=result.data,
                                             client_id=client_id,
+                                            request_id=request_id,
                                             mail_date=mail_date,
                                         )
 

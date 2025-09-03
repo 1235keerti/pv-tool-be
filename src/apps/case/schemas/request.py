@@ -6,11 +6,12 @@ from ulid import ULID
 
 from apps.case.exceptions import (
     DuplicateOrderingError,
+    InvalidDateFilterException,
     InvalidOrderingSequenceError,
     InvalidULIDFormatError,
     MultipleSequenceTypesError,
 )
-from apps.case.types.common_types import ReporterTypeEnums
+from apps.case.types.common_types import CaseStatus, ReporterTypeEnums
 from apps.case.types.component_types import ComponentType
 from apps.document_intake.models.document_intake import (
     DocumentIntakeSource,
@@ -194,6 +195,8 @@ class AdminInfoUpdate(CamelCaseModel):
     corporate_recieved_date: Optional[datetime] = None
     primary_country_id: Optional[str] = None
     country_of_detection_id: Optional[str] = None
+    previously_reported: Optional[str] = None
+
     locally_expedited: Optional[str] = None
     case_classification: Optional[str] = None
     medically_confirmed: Optional[bool] = None
@@ -203,6 +206,7 @@ class AdminInfoUpdate(CamelCaseModel):
         "country_of_detection_id",
         "locally_expedited",
         "case_classification",
+        "previously_reported",
     )
     @classmethod
     def validate_ulid(cls, v: Optional[str]) -> Optional[str]:
@@ -231,9 +235,16 @@ class ReportSourceUpdate(CamelCaseModel):
 
 
 class ReportDuplicateUpdate(CamelCaseModel):
-    """Schema for updating report duplicate section."""
+    """Schema for updating duplicate source section."""
 
-    previously_reported: Optional[bool] = None
+    id: Optional[str] = None
+    duplicate_source: Optional[str] = None
+    duplicate_number: Optional[str] = None
+
+
+class CaseNumbersUpdate(CamelCaseModel):
+    """Schema for updating case numbers section."""
+
     safety_report_id: Optional[str] = None
     authority_no: Optional[str] = None
     company_no: Optional[str] = None
@@ -396,21 +407,11 @@ class CaseDetailsData(CamelCaseModel):
     admin_info: Optional[AdminInfoUpdate] = Field(
         None, description="Admin info section updates"
     )
-    link_report: Optional[List[LinkReportUpdate]] = Field(
-        None, description="Link report section updates"
-    )
-    duplicate_source: Optional[DuplicateSourceUpdate] = Field(
-        None, description="Duplicate source section updates"
-    )
-    report_duplicate: Optional[ReportDuplicateUpdate] = Field(
-        None, description="Report duplicate section updates"
-    )
-    case_report_information: Optional[CaseReportInformationUpdate] = Field(
-        None, description="Case report information section updates"
-    )
-    report_source: Optional[ReportSourceUpdate] = Field(
-        None, description="Report source section updates"
-    )
+    report_source: Optional[ReportSourceUpdate] = None
+    case_numbers: Optional[CaseNumbersUpdate] = None
+    report_duplicate: Optional[List[ReportDuplicateUpdate]] = None
+    case_report_information: Optional[CaseReportInformationUpdate] = None
+    link_report: Optional[List[LinkReportUpdate]] = None
     sender_diagnosis: Optional[List[SenderDiagnosisUpdate]] = Field(
         None, description="Sender diagnosis section updates"
     )
@@ -451,8 +452,7 @@ class CaseDetailsUpdateData(CamelCaseModel):
 
     admin_info: Optional[AdminInfoUpdate] = None
     link_report: Optional[List[LinkReportUpdate]] = None
-    duplicate_source: Optional[List[DuplicateSourceUpdate]] = None
-    report_duplicate: Optional[ReportDuplicateUpdate] = None
+    report_duplicate: Optional[List[ReportDuplicateUpdate]] = None
     case_report_information: Optional[CaseReportInformationUpdate] = None
     report_source: Optional[ReportSourceUpdate] = None
     sender_diagnosis: Optional[List[SenderDiagnosisUpdate]] = None
@@ -503,6 +503,25 @@ class CaseClinicalStudyUpdate(CamelCaseModel):
     blinding_technique: Optional[str] = None
     study_registrations: Optional[List[CaseStudyRegistrationUpdate]] = None
 
+    @field_validator(
+        "id",
+        "study_type",
+        "treatment_arm",
+        "code_broken_id",
+        "study_phase",
+        "study_design",
+        "blinding_technique",
+    )
+    @classmethod
+    def validate_ulid(cls, v: Optional[str]) -> Optional[str]:
+        """Validate ULID format for ID and lookup fields if provided."""
+        if v is not None:
+            try:
+                ULID.from_str(v)
+            except ValueError:
+                raise ValueError("Invalid ULID format")
+        return v
+
 
 class LaboratoryUpdate(CamelCaseModel):
     """Schema for updating laboratory test section."""
@@ -549,3 +568,40 @@ class CaseDetailsUpdate(CamelCaseModel):
     literatures: Optional[List[CaseLiteratureUpdate]] = None
     clinical_study: Optional[CaseClinicalStudyUpdate] = None
     laboratory_tests: Optional[List[LaboratoryUpdate]] = None
+
+
+class CaseListFilter(CamelCaseModel):
+    """Filter parameters for case listing."""
+
+    case_number: Optional[str] = Field(None, description="Filter by case number")
+    status: Optional[CaseStatus] = Field(None, description="Filter by case status")
+    ird_from: Optional[datetime] = Field(None, description="Filter by IRD from date")
+    ird_to: Optional[datetime] = Field(None, description="Filter by IRD to date")
+    lrd_from: Optional[datetime] = Field(None, description="Filter by LRD from date")
+    lrd_to: Optional[datetime] = Field(None, description="Filter by LRD to date")
+
+    @field_validator("ird_to")
+    @classmethod
+    def validate_ird_dates(cls, ird_to: Optional[datetime], info) -> Optional[datetime]:
+        """Validate that both IRD from and to dates are provided."""
+        ird_from = info.data.get("ird_from")
+        if (ird_from is None and ird_to is not None) or (
+            ird_from is not None and ird_to is None
+        ):
+            raise InvalidDateFilterException
+        if ird_from and ird_to and ird_from > ird_to:
+            raise InvalidDateFilterException
+        return ird_to
+
+    @field_validator("lrd_to")
+    @classmethod
+    def validate_lrd_dates(cls, lrd_to: Optional[datetime], info) -> Optional[datetime]:
+        """Validate that both LRD from and to dates are provided."""
+        lrd_from = info.data.get("lrd_from")
+        if (lrd_from is None and lrd_to is not None) or (
+            lrd_from is not None and lrd_to is None
+        ):
+            raise InvalidDateFilterException
+        if lrd_from and lrd_to and lrd_from > lrd_to:
+            raise InvalidDateFilterException
+        return lrd_to

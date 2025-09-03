@@ -66,3 +66,9 @@ class InvalidULIDFormatError(BadRequestError):
     """Exception raised when a ULID format is invalid."""
 
     message = messages.INVALID_ULID_FORMAT
+
+
+class InvalidDateFilterException(BadRequestError):
+    """Exception raised when a date filter is invalid."""
+
+    message = messages.INVALID_DATE_FILTER

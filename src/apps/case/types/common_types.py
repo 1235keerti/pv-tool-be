@@ -9,6 +9,7 @@ class ReporterTypeEnums(StrEnum):
     AUTHOR = "AUTHOR"
     PATIENT = "PATIENT"
 
+
 class HealthCareProfessionalTypeEnums(StrEnum):
     """Health care professional type enums"""
 
@@ -16,5 +17,12 @@ class HealthCareProfessionalTypeEnums(StrEnum):
     DENTIST = "DENTIST"
     NURSE = "NURSE"
     PHYSICIAN = "PHYSICIAN"
-    PHYSICIAN_GENERAL_PRACTICE = "PHYSICIAN(GENERAL PRACTICE)"    
-    
+    PHYSICIAN_GENERAL_PRACTICE = "PHYSICIAN(GENERAL PRACTICE)"
+
+
+class CaseStatus(StrEnum):
+    """Case status enums"""
+
+    OPEN = "Open"
+    CLOSED = "Closed"
+    ARCHIVED = "Archived"

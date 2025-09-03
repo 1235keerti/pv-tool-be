@@ -4,6 +4,8 @@ from datetime import datetime
 from typing import Annotated, Any, List, Optional, Union
 
 from fastapi import Depends
+from fastapi_pagination import Page
+from fastapi_pagination.ext.sqlalchemy import paginate
 from sqlalchemy import Select, and_, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, load_only, selectinload
@@ -25,10 +27,10 @@ from apps.case.models import (
     CaseLiteratureModel,
     CaseNumberComponent,
     CaseNumberConfiguration,
+    CaseNumbersModel,
     CaseReportInformationModel,
     CaseSequenceTracker,
     CaseStudyRegistrationModel,
-    DuplicateSourceModel,
     LaboratoryModel,
     LinkReportModel,
     ReportDuplicateModel,
@@ -41,6 +43,7 @@ from apps.case.schemas.request import (
     CaseCreate,
     CaseDetailsUpdate,
     CaseIntakeHistoryFilter,
+    CaseListFilter,
     CaseNumberComponentCreate,
     CaseNumberConfigurationCreate,
 )
@@ -51,10 +54,11 @@ from apps.case.schemas.response import (
     CaseDetails,
     CaseDetailsResponse,
     CaseIntakeHistoryItem,
+    CaseListItem,
     CaseLiteratureResponse,
+    CaseNumbersResponse,
     CaseReportInformationResponse,
     CaseStudyRegistrationResponse,
-    DuplicateSourceResponse,
     LaboratoryResponse,
     LinkReportResponse,
     LookupValueResponse,
@@ -64,18 +68,14 @@ from apps.case.schemas.response import (
     SenderCommentsResponse,
     SenderDiagnosisResponse,
 )
-from apps.case.types.common_types import HealthCareProfessionalTypeEnums
+from apps.case.types.common_types import CaseStatus, HealthCareProfessionalTypeEnums
 from apps.case.types.component_types import ComponentType
 from apps.clients.models.clients import Clients
 from apps.document_intake.models.document_intake import DocumentIntakeHistory
 from apps.master_modules.exception import InvalidRequestException
 from apps.master_modules.models.setup import LookupValuesModel
 from core.db import db_session
-from core.utils.pagination import (
-    PaginatedResponse,
-    PaginationParams,
-    PaginationQueryBuilder,
-)
+from core.utils.pagination import PaginatedResponse, PaginationParams
 from core.utils.schema import SuccessResponse
 
 
@@ -149,10 +149,14 @@ class CaseService:
                     Case.country_of_detection_id,
                     Case.locally_expedited,
                     Case.case_classification,
+                    Case.previously_reported,
                 ),
                 # Load basic relationships with their essential fields
                 joinedload(Case.client).load_only(Clients.id, Clients.name),
                 # Group all case-level lookup relationships (many:1)
+                joinedload(Case.previously_reported_lookup).load_only(
+                    LookupValuesModel.id, LookupValuesModel.name
+                ),
                 joinedload(Case.primary_country).load_only(
                     LookupValuesModel.id, LookupValuesModel.name
                 ),
@@ -189,20 +193,19 @@ class CaseService:
                         LookupValuesModel.id, LookupValuesModel.name
                     ),
                 ),
-                selectinload(Case.report_duplicate).options(
+                selectinload(Case.case_numbers).options(
                     load_only(
-                        ReportDuplicateModel.id,
-                        ReportDuplicateModel.previously_reported,
-                        ReportDuplicateModel.safety_report_id,
-                        ReportDuplicateModel.authority_no,
-                        ReportDuplicateModel.company_no,
-                        ReportDuplicateModel.local_reference_number,
-                        ReportDuplicateModel.mah_identification,
-                        ReportDuplicateModel.other_reference_number,
-                        ReportDuplicateModel.first_sender_of_case_id,
-                        ReportDuplicateModel.fda_device_reference_numbers,
+                        CaseNumbersModel.id,
+                        CaseNumbersModel.safety_report_id,
+                        CaseNumbersModel.authority_no,
+                        CaseNumbersModel.company_no,
+                        CaseNumbersModel.local_reference_number,
+                        CaseNumbersModel.mah_identification,
+                        CaseNumbersModel.other_reference_number,
+                        CaseNumbersModel.first_sender_of_case_id,
+                        CaseNumbersModel.fda_device_reference_numbers,
                     ),
-                    joinedload(ReportDuplicateModel.first_sender_of_case).load_only(
+                    joinedload(CaseNumbersModel.first_sender_of_case).load_only(
                         LookupValuesModel.id, LookupValuesModel.name
                     ),
                 ),
@@ -217,10 +220,10 @@ class CaseService:
                         LookupValuesModel.id, LookupValuesModel.name
                     ),
                 ),
-                selectinload(Case.duplicate_source).load_only(
-                    DuplicateSourceModel.id,
-                    DuplicateSourceModel.duplicate_source,
-                    DuplicateSourceModel.duplicate_number,
+                selectinload(Case.report_duplicate).load_only(
+                    ReportDuplicateModel.id,
+                    ReportDuplicateModel.duplicate_source,
+                    ReportDuplicateModel.duplicate_number,
                 ),
                 selectinload(Case.case_report_information).options(
                     load_only(
@@ -740,14 +743,14 @@ class CaseService:
 
         return case
 
-    async def get_case(self, case_number: str) -> Optional[Case]:
-        """Get a case by ID"""
-        response = await self.session.execute(
-            select(Case)
-            .options(selectinload(Case.config))
-            .where(Case.case_number == case_number)
-        )
-        return response.scalar_one_or_none()
+    # async def get_case(self, case_number: str) -> Optional[Case]:
+    #     """Get a case by ID"""
+    #     response = await self.session.execute(
+    #         select(Case)
+    #         .options(selectinload(Case.config))
+    #         .where(Case.case_number == case_number)
+    #     )
+    #     return response.scalar_one_or_none()
 
     async def get_case_by_number(self, case_number: str) -> Optional[Case]:
         """Get a case by case number"""
@@ -875,7 +878,7 @@ class CaseService:
         return existing_config
 
     async def list_case_intake_history(
-        self, filters: CaseIntakeHistoryFilter
+        self, filters: CaseIntakeHistoryFilter, params: PaginationParams
     ) -> PaginatedResponse[CaseIntakeHistoryItem]:
         """Get paginated list of case intake history with filters.
 
@@ -889,9 +892,6 @@ class CaseService:
         query = select(DocumentIntakeHistory).options(
             selectinload(DocumentIntakeHistory.doc_type)
         )
-
-        # Create query builder
-        builder = PaginationQueryBuilder(query, self.session)
 
         # Apply filters
         filter_conditions = []
@@ -923,13 +923,10 @@ class CaseService:
             filter_conditions.append(DocumentIntakeHistory.status == filters.status)
 
         if filter_conditions:
-            builder._query = builder._query.where(and_(*filter_conditions))
-
-        # Create pagination params
-        pagination_params = PaginationParams(page=filters.page, size=filters.page_size)
+            query = query.where(and_(*filter_conditions))
 
         # Execute paginated query
-        result = await builder.paginate(pagination_params)
+        result = await paginate(self.session, query, params)
 
         # Convert items to response format
         response_items = []
@@ -946,10 +943,9 @@ class CaseService:
                 )
             )
 
-        # Return paginated response
-        return PaginatedResponse.create(
-            items=response_items, total=result.total, params=pagination_params
-        )
+        result.items = response_items
+
+        return result
 
     async def _get_lookup_value_id(self, value_name: str) -> Optional[str]:
         """Get lookup value ID by name and lookup model type.
@@ -1056,6 +1052,7 @@ class CaseService:
         session: AsyncSession,
         extraction_data: dict,
         client_id: str,
+        request_id: str,
         mail_date: datetime | None = None,
     ) -> Case:
         """Create case from extraction data."""
@@ -1094,7 +1091,9 @@ class CaseService:
 
         # Create case instance
         case = Case(
+            id=request_id,
             client_id=client_id,
+            status=CaseStatus.OPEN,
             latest_recieved_date=latest_received_date,
             initial_recieved_date=latest_received_date,  # Same as latest received date as specified
             corporate_recieved_date=mail_date,  # Derived from received date as specified
@@ -1144,8 +1143,8 @@ class CaseService:
         # Get case numbers data from extraction
         case_numbers = extraction_data.get("case_details", {}).get("case_numbers", {})
 
-        # Create report duplicate entry
-        report_duplicate = ReportDuplicateModel(
+        # Create case numbers entry
+        case_numbers = CaseNumbersModel(
             case_id=case.id,
             authority_no=case_numbers.get("authority_no"),  # Extracted
             local_reference_number=case_numbers.get("local_reference_no"),  # Extracted
@@ -1153,7 +1152,7 @@ class CaseService:
         )
 
         # Add report duplicate to session
-        session.add(report_duplicate)
+        session.add(case_numbers)
         await session.flush()
 
         # Get report source data from extraction
@@ -1396,20 +1395,19 @@ class CaseService:
                 ),
             )
 
-        # Get report duplicate if exists
-        report_duplicate = None
-        if case.report_duplicate:
-            report_duplicate = ReportDuplicateResponse(
-                previously_reported=case.report_duplicate.previously_reported,
-                safety_report_id=case.report_duplicate.safety_report_id,
-                authority_no=case.report_duplicate.authority_no,
-                company_no=case.report_duplicate.company_no,
-                local_reference_number=case.report_duplicate.local_reference_number,
-                mah_identification=case.report_duplicate.mah_identification,
-                other_reference_number=case.report_duplicate.other_reference_number,
-                first_sender_of_case_id=case.report_duplicate.first_sender_of_case_id,
-                fda_device_reference_numbers=case.report_duplicate.fda_device_reference_numbers,
-                first_sender_of_case=case.report_duplicate.first_sender_of_case,
+        # Get case numbers if exists
+        case_numbers = None
+        if case.case_numbers:
+            case_numbers = CaseNumbersResponse(
+                safety_report_id=case.case_numbers.safety_report_id,
+                authority_no=case.case_numbers.authority_no,
+                company_no=case.case_numbers.company_no,
+                local_reference_number=case.case_numbers.local_reference_number,
+                mah_identification=case.case_numbers.mah_identification,
+                other_reference_number=case.case_numbers.other_reference_number,
+                first_sender_of_case_id=case.case_numbers.first_sender_of_case_id,
+                fda_device_reference_numbers=case.case_numbers.fda_device_reference_numbers,
+                first_sender_of_case=case.case_numbers.first_sender_of_case,
             )
 
         # Get link report if exists
@@ -1433,14 +1431,15 @@ class CaseService:
             ]
 
         # Get duplicate source if exists
-        duplicate_source = None
-        if case.duplicate_source:
-            duplicate_source = [
-                DuplicateSourceResponse(
-                    duplicate_source=duplicate.duplicate_source,
-                    duplicate_number=duplicate.duplicate_number,
+        report_duplicate = None
+        if case.report_duplicate:
+            report_duplicate = [
+                ReportDuplicateResponse(
+                    id=report_duplicate.id,
+                    duplicate_source=report_duplicate.duplicate_source,
+                    duplicate_number=report_duplicate.duplicate_number,
                 )
-                for duplicate in case.duplicate_source
+                for report_duplicate in case.report_duplicate
             ]
 
         # Get case report information if exists
@@ -1639,7 +1638,7 @@ class CaseService:
             report_source=report_source,
             report_duplicate=report_duplicate,
             link_report=link_report,
-            duplicate_source=duplicate_source,
+            case_numbers=case_numbers,
             case_report_information=case_report_information,
             sender_diagnosis=sender_diagnosis,
             sender_comments=sender_comments,
@@ -1784,48 +1783,48 @@ class CaseService:
             if comment_id not in received_ids:
                 await self.session.delete(comment)
 
-    async def _update_duplicate_source(
-        self, case: Case, duplicate_source_data: Any | None
-    ) -> None:
-        """Update duplicate source section of the case."""
-        if not duplicate_source_data:
-            return
-
-        # Create a map of existing duplicate sources by ID
-        existing_duplicate_sources = {ds.id: ds for ds in case.duplicate_source}
-        received_ids = set()
-
-        for duplicate_source_update in duplicate_source_data:
-            update_data_dict = duplicate_source_update.model_dump(exclude_unset=True)
-            duplicate_source_id = update_data_dict.pop("id", None)
-
-            if duplicate_source_id:
-                # Update existing duplicate source
-                if duplicate_source_id in existing_duplicate_sources:
-                    duplicate_source = existing_duplicate_sources[duplicate_source_id]
-                    for field, value in update_data_dict.items():
-                        setattr(duplicate_source, field, value)
-                    received_ids.add(duplicate_source_id)
-            else:
-                # Create new duplicate source
-                new_duplicate_source = DuplicateSourceModel(
-                    case_id=case.id, **update_data_dict
-                )
-                self.session.add(new_duplicate_source)
-
-        # Delete duplicate sources that weren't in the request
-        for duplicate_source_id, duplicate_source in existing_duplicate_sources.items():
-            if duplicate_source_id not in received_ids:
-                await self.session.delete(duplicate_source)
-
     async def _update_report_duplicate(
         self, case: Case, report_duplicate_data: Any | None
     ) -> None:
-        """Update report duplicate section of the case."""
+        """Update report duplicates section of the case."""
         if not report_duplicate_data:
             return
 
-        update_data_dict = report_duplicate_data.model_dump(exclude_unset=True)
+        # Create a map of existing report duplicates by ID
+        existing_report_duplicates = {rd.id: rd for rd in case.report_duplicate}
+        received_ids = set()
+
+        for report_duplicate_update in report_duplicate_data:
+            update_data_dict = report_duplicate_update.model_dump(exclude_unset=True)
+            report_duplicate_id = update_data_dict.pop("id", None)
+
+            if report_duplicate_id:
+                # Update existing report duplicate
+                if report_duplicate_id in existing_report_duplicates:
+                    report_duplicate = existing_report_duplicates[report_duplicate_id]
+                    for field, value in update_data_dict.items():
+                        setattr(report_duplicate, field, value)
+                    received_ids.add(report_duplicate_id)
+            else:
+                # Create new report duplicate
+                new_report_duplicate = ReportDuplicateModel(
+                    case_id=case.id, **update_data_dict
+                )
+                self.session.add(new_report_duplicate)
+
+        # Delete report duplicates that weren't in the request
+        for report_duplicate_id, report_duplicate in existing_report_duplicates.items():
+            if report_duplicate_id not in received_ids:
+                await self.session.delete(report_duplicate)
+
+    async def _update_case_numbers(
+        self, case: Case, case_numbers_data: Any | None
+    ) -> None:
+        """Update case numbers section of the case."""
+        if not case_numbers_data:
+            return
+
+        update_data_dict = case_numbers_data.model_dump(exclude_unset=True)
 
         # Validate first_sender_of_case_id if provided
         if first_sender_of_case_id := update_data_dict.get("first_sender_of_case_id"):
@@ -1833,14 +1832,14 @@ class CaseService:
                 {"first_sender_of_case_id": first_sender_of_case_id}
             )
 
-        # Update report duplicate fields
-        if case.report_duplicate:
+        # Update case numbers fields
+        if case.case_numbers:
             for field, value in update_data_dict.items():
-                setattr(case.report_duplicate, field, value)
+                setattr(case.case_numbers, field, value)
         else:
-            # Create new report duplicate if it doesn't exist
-            report_duplicate = ReportDuplicateModel(case_id=case.id, **update_data_dict)
-            self.session.add(report_duplicate)
+            # Create new case numbers if it doesn't exist
+            case_numbers = CaseNumbersModel(case_id=case.id, **update_data_dict)
+            self.session.add(case_numbers)
 
     async def _update_case_report_information(
         self, case: Case, case_report_info_data: Any | None
@@ -2211,16 +2210,14 @@ class CaseService:
             )
 
         # Handle duplicate source updates
-        if update_data.case_details and update_data.case_details.duplicate_source:
-            await self._update_duplicate_source(
-                case, update_data.case_details.duplicate_source
-            )
-
-        # Handle report duplicate updates
         if update_data.case_details and update_data.case_details.report_duplicate:
             await self._update_report_duplicate(
                 case, update_data.case_details.report_duplicate
             )
+
+        # Handle report duplicate updates
+        if update_data.case_details and update_data.case_details.case_numbers:
+            await self._update_case_numbers(case, update_data.case_details.case_numbers)
 
         # Handle case report information updates
         if (
@@ -2281,3 +2278,74 @@ class CaseService:
 
                 if not lookup_value:
                     raise LookupValueNotFoundException
+
+    async def list_cases(
+        self, filters: CaseListFilter, params: PaginationParams
+    ) -> Page[CaseListItem]:
+        """Get paginated list of cases with filters.
+
+        Args:
+            filters: Filter parameters for the query
+
+        Returns:
+            Paginated list of cases
+        """
+        # Build base query with case_report_information relationship
+        query = select(Case).options(
+            selectinload(Case.case_report_information).load_only(
+                CaseReportInformationModel.aer_lock_status
+            )
+        )
+
+        # Apply filters
+        filter_conditions = []
+
+        if filters.case_number:
+            filter_conditions.append(Case.case_number.ilike(f"%{filters.case_number}%"))
+
+        if filters.status:
+            filter_conditions.append(Case.status == filters.status)
+
+        if filters.ird_from:
+            filter_conditions.append(Case.initial_recieved_date >= filters.ird_from)
+
+        if filters.ird_to:
+            filter_conditions.append(Case.initial_recieved_date <= filters.ird_to)
+
+        if filters.lrd_from:
+            filter_conditions.append(Case.latest_recieved_date >= filters.lrd_from)
+
+        if filters.lrd_to:
+            filter_conditions.append(Case.latest_recieved_date <= filters.lrd_to)
+
+        if filter_conditions:
+            query = query.where(and_(*filter_conditions))
+
+        # Execute paginated query using fastapi_pagination
+        result = await paginate(self.session, query, params)
+
+        # Convert items to response format
+        response_items = []
+        for case in result.items:
+            response_items.append(
+                CaseListItem(
+                    id=case.id,
+                    case_number=case.case_number,
+                    version=case.case_version,
+                    status=case.status,
+                    ird=case.initial_recieved_date,
+                    lrd=case.latest_recieved_date,
+                    locked=(
+                        case.case_report_information.aer_lock_status
+                        if case.case_report_information
+                        else False
+                    ),
+                    assigned_user=None,  # Not implemented yet
+                    seriousness=None,  # Not implemented yet
+                )
+            )
+
+        # Update page items with response models
+        result.items = response_items
+
+        return result
