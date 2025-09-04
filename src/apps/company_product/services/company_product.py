@@ -356,26 +356,26 @@ class CompanyProductService:
             company_products_updated = 0
             company_products_errors = []
 
-            for index, row in company_products_df.iterrows():
+            for index, excel_row in company_products_df.iterrows():
                 try:
                     # Convert authorisation number to string
-                    auth_no = str(row[CompanyProductColumns.AUTHORISATION_NUMBER])
+                    auth_no = str(excel_row[CompanyProductColumns.AUTHORISATION_NUMBER])
 
                     # Find lookup values
                     country_id = await self._find_lookup_value_by_name(
-                        row[CompanyProductColumns.COUNTRY_OF_AUTHORISATION]
+                        excel_row[CompanyProductColumns.COUNTRY_OF_AUTHORISATION]
                     )
                     form_admin_id = await self._find_lookup_value_by_name(
-                        row[CompanyProductColumns.FORM_OF_ADMIN]
+                        excel_row[CompanyProductColumns.FORM_OF_ADMIN]
                     )
                     route_admin_id = await self._find_lookup_value_by_name(
-                        row[CompanyProductColumns.ROUTE_OF_ADMINISTRATION]
+                        excel_row[CompanyProductColumns.ROUTE_OF_ADMINISTRATION]
                     )
                     approval_type_id = await self._find_lookup_value_by_name(
-                        row[CompanyProductColumns.APPROVAL_TYPE]
+                        excel_row[CompanyProductColumns.APPROVAL_TYPE]
                     )
                     type_of_product_id = await self._find_lookup_value_by_name(
-                        row[CompanyProductColumns.TYPE_OF_PRODUCT]
+                        excel_row[CompanyProductColumns.TYPE_OF_PRODUCT]
                     )
 
                     if not all(
@@ -391,32 +391,34 @@ class CompanyProductService:
 
                     # Parse approval date and boolean fields
                     approval_date = await self._parse_approval_date(
-                        row[CompanyProductColumns.APPROVAL_START_DATE]
+                        excel_row[CompanyProductColumns.APPROVAL_START_DATE]
                     )
                     product_auth = await self._parse_boolean_field(
-                        row[CompanyProductColumns.PRODUCT_AUTHORIZATION]
+                        excel_row[CompanyProductColumns.PRODUCT_AUTHORIZATION]
                     )
                     marketing_status = await self._parse_boolean_field(
-                        row[CompanyProductColumns.MARKETING_STATUS]
+                        excel_row[CompanyProductColumns.MARKETING_STATUS]
                     )
                     is_active = await self._parse_boolean_field(
-                        row[CompanyProductColumns.STATUS]
+                        excel_row[CompanyProductColumns.STATUS]
                     )
 
                     # Generate product_id if not provided in Excel
-                    product_id = row.get(CompanyProductColumns.PRODUCT_ID)
+                    product_id = excel_row.get(CompanyProductColumns.PRODUCT_ID)
                     if not product_id:
                         raise ProductIdNotFoundError()
 
                     # Prepare values for upsert
                     values = {
                         "type_of_product": type_of_product_id,
-                        "product_description": row[
+                        "product_description": excel_row[
                             CompanyProductColumns.PRODUCT_DESCRIPTION
                         ],
                         "authorisation_no": auth_no,
                         "country_of_authorisation_id": country_id,
-                        "name_of_holder": row[CompanyProductColumns.NAME_OF_HOLDER],
+                        "name_of_holder": excel_row[
+                            CompanyProductColumns.NAME_OF_HOLDER
+                        ],
                         "form_of_admin_id": form_admin_id,
                         "approval_start_date": approval_date,
                         "route_of_administration_id": route_admin_id,
@@ -425,10 +427,11 @@ class CompanyProductService:
                         "approval_type_id": approval_type_id,
                         "is_active": is_active,
                         "slug": await self._generate_slug(
-                            row[CompanyProductColumns.PRODUCT_DESCRIPTION], product_id
+                            excel_row[CompanyProductColumns.PRODUCT_DESCRIPTION],
+                            product_id,
                         ),
                         "product_id": product_id,
-                        "synonym": row.get(CompanyProductColumns.SYNONYM),
+                        "synonym": excel_row.get(CompanyProductColumns.SYNONYM),
                         "client_id": client_id,
                         "created_by": user_id,
                         "updated_by": user_id,
@@ -449,7 +452,9 @@ class CompanyProductService:
                     if row:
                         # row[0] is the full CompanyProduct instance
                         product = row[0]
-                        product_slug_to_id[product.slug] = product.id
+                        product_slug_to_id[
+                            excel_row.get(CompanyProductColumns.SLUG)
+                        ] = product.id
                         # Check if this was an insert or update based on the returned data
                         existing = await self.session.scalar(
                             select(CompanyProduct).where(
@@ -593,7 +598,7 @@ class CompanyProductService:
         except Exception as e:
             await self.session.rollback()
             logger.error(f"Excel import failed: {str(e)}")
-            raise InvalidSheetException()
+            raise InvalidSheetException(message=e.message)
 
     async def _manage_active_substance_links(
         self,
