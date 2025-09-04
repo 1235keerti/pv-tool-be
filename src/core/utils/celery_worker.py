@@ -15,6 +15,7 @@ from ulid import ULID
 from apps.ai_extraction.services.audit_logger import AuditLogger
 from apps.case.exceptions import NoActiveConfigurationError
 from apps.case.services.case_service import CaseService
+from apps.case.types.common_types import CaseProcessingMethod
 from apps.document_intake.models.document_intake import (
     DocumentIntakeHistory,
     DocumentIntakeSource,
@@ -32,7 +33,7 @@ from core.common_helpers import (
 )
 from core.db import async_session, redis
 from core.exceptions import CustomException
-from core.types import FrequencyType, IntakeBy, Providers
+from core.types import DocumentType, FrequencyType, IntakeBy, Providers
 from core.utils.email_utils import fetch_email_outlook
 
 celery_app = Celery(
@@ -46,9 +47,12 @@ celery_app.conf.update(
     worker_concurrency=5,
 )
 
+# Update task routes
 celery_app.conf.task_routes = {
     "core.utils.celery_worker.pooling_mail_box": "main-queue",
     "core.utils.celery_worker.process_email_content": "main-queue",
+    "core.utils.celery_worker.process_case_intake_file": "main-queue",
+    "core.utils.celery_worker.cleanup_intake_files": "main-queue",
 }
 
 
@@ -136,6 +140,8 @@ async def create_document_intake_entry(
     media_id: Optional[str] = None,
     status: DocumentIntakeStatus = DocumentIntakeStatus.PENDING,
     error_message: Optional[str] = None,
+    source: DocumentIntakeSource = DocumentIntakeSource.EMAIL,  # Default to EMAIL for backward compatibility
+    intake_by: str = IntakeBy.SYSTEM,  # Default to SYSTEM for backward compatibility
 ) -> tuple[str, str]:
     """Create a new document intake entry.
 
@@ -144,6 +150,8 @@ async def create_document_intake_entry(
         media_id: Optional ID of associated media entry
         status: Status of the intake (default: PENDING)
         error_message: Optional error message if status is FAILED
+        source: Source of the intake (EMAIL/MANUAL)
+        intake_by: Who initiated the intake (email/user email)
 
     Returns:
         tuple[str, str]: A tuple containing the request_id and the intake_id
@@ -153,7 +161,7 @@ async def create_document_intake_entry(
             request_id = str(ULID())
             doc_intake = DocumentIntakeHistory(
                 status=status,
-                source=DocumentIntakeSource.EMAIL,
+                source=source,
                 email_body=email_body,
                 media_id=media_id,
                 doc_type_id="01K1AGGAEZAC16072DAMTBSXF2",
@@ -161,7 +169,7 @@ async def create_document_intake_entry(
                 error_message=(
                     error_message if status == DocumentIntakeStatus.FAILED else None
                 ),
-                intake_by=IntakeBy.SYSTEM,
+                intake_by=intake_by,
             )
             session.add(doc_intake)
             await session.flush()
@@ -651,3 +659,159 @@ def pooling_mail_box(
                 )
             except Exception as schedule_error:
                 print(f"Error scheduling next execution: {str(schedule_error)}")
+
+
+@celery_app.task(
+    bind=True, max_retries=3, name="core.utils.celery_worker.process_case_intake_file"
+)
+def process_case_intake_file(
+    self,
+    file_path: str,
+    original_filename: str,
+    processing_method: CaseProcessingMethod,
+    user_email: str,
+    client_id: str,
+) -> None:
+    """Process a single case intake file."""
+    print(f"Starting to process file: {original_filename}")
+    print(f"Task ID: {self.request.id}")
+    print(f"Processing method: {processing_method}")
+    print(f"File path: {file_path}")
+
+    try:
+        loop = get_or_create_event_loop()
+        print("Created event loop")
+
+        # 1. Create media entry
+        media_entry = loop.run_until_complete(
+            create_media_entry(
+                file_name=original_filename,
+                file_path=file_path,
+                file_type=MediaType.DOCUMENT,
+            )
+        )
+        print(f"Created media entry with ID: {media_entry.id}")
+
+        # 2. Create document intake entry with MANUAL source and user email
+        request_id, intake_id = loop.run_until_complete(
+            create_document_intake_entry(
+                email_body="",  # No email body for PDF files
+                media_id=media_entry.id,
+                status=DocumentIntakeStatus.IN_PROGRESS,
+                source=DocumentIntakeSource.MANUAL,  # Set source as MANUAL for API uploads
+                intake_by=user_email,  # Use the user's email
+            )
+        )
+        print(f"Created intake entry with ID: {intake_id}")
+
+        try:
+            # 3. Process document using AI
+            async def process_doc():
+                """
+                Process document using AI
+                """
+                async with async_session() as session:
+                    async with session.begin():
+                        doc_service = DocumentIntakeService(session=session)
+                        audit_logger = AuditLogger(session=session)
+
+                        # Create UploadFile object from the saved file
+                        upload_file = UploadFile(
+                            filename=original_filename,
+                            file=open(file_path, "rb"),
+                            size=Path(file_path).stat().st_size,
+                        )
+
+                        # Process document
+                        result = await doc_service.process_document(
+                            file=upload_file,
+                            doc_type=DocumentType.CIOMS,  # Use CIOMS type for PDF files
+                            request_id=request_id,
+                            audit_logger=audit_logger,
+                            do_intake_entry=False,
+                            intake_id=intake_id,
+                        )
+
+                        # 4. Create case from extraction if successful
+                        if result.status == "success" and result.data:
+                            # Use current datetime for manual case creation
+                            # Remove timezone info to match database expectations
+                            current_time = datetime.now(UTC).replace(tzinfo=None)
+                            case = await CaseService.create_case_from_extraction(
+                                session=session,
+                                extraction_data=result.data,
+                                request_id=request_id,
+                                client_id=client_id,
+                                mail_date=current_time,  # Pass timezone-naive datetime
+                            )
+                            session.add(case)
+                            print(f"Created case with current datetime: {current_time}")
+
+                        # 5. Update intake history status
+                        intake_history = await session.get(
+                            DocumentIntakeHistory, intake_id
+                        )
+                        if intake_history:
+                            intake_history.status = (
+                                DocumentIntakeStatus.COMPLETED
+                                if result.status == "success"
+                                else DocumentIntakeStatus.FAILED
+                            )
+                            if result.error_message:
+                                intake_history.error_message = result.error_message
+                            intake_history.meta_data = {
+                                **(intake_history.meta_data or {}),
+                                "processing_method": processing_method,
+                                "original_filename": original_filename,
+                            }
+                        return result
+
+            # Run the async processing in the event loop
+            result = loop.run_until_complete(process_doc())
+            print(f"Document processing completed with status: {result.status}")
+
+        except Exception as process_error:
+            # Update intake history status on failure
+            async def update_failure_status(error_msg: str):
+                """Update intake history status on failure"""
+                async with async_session() as session:
+                    async with session.begin():
+                        intake_history = await session.get(
+                            DocumentIntakeHistory, intake_id
+                        )
+                        if intake_history:
+                            intake_history.status = DocumentIntakeStatus.FAILED
+                            intake_history.error_message = error_msg
+
+            loop.run_until_complete(update_failure_status(str(process_error)))
+            raise  # Re-raise the original exception
+
+    except Exception as task_error:
+        print(f"Error processing file {original_filename}: {task_error}")
+        print(str(traceback.format_exc()))
+        # Retry the task up to 3 times
+        self.retry(exc=task_error, countdown=60)  # Retry after 1 minute
+    finally:
+        # Clean up the temporary file
+        try:
+            if Path(file_path).exists():
+                Path(file_path).unlink()
+                print(f"Cleaned up temporary file: {file_path}")
+        except Exception as cleanup_error:
+            print(f"Error cleaning up temporary file: {cleanup_error}")
+
+
+@celery_app.task
+async def cleanup_intake_files(file_paths: list[str]) -> None:
+    """Clean up temporary intake files after processing.
+
+    Args:
+        file_paths: List of file paths to clean up
+    """
+    for file_path in file_paths:
+        try:
+            if Path(file_path).exists():
+                Path(file_path).unlink()
+                print(f"Cleaned up file: {file_path}")
+        except Exception as e:
+            print(f"Error cleaning up file {file_path}: {str(e)}")

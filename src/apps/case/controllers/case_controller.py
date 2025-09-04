@@ -3,7 +3,17 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Path, Query, status
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    File,
+    Form,
+    Path,
+    Query,
+    UploadFile,
+    status,
+)
 from fastapi_pagination import Page, Params
 
 from apps.case.schemas.request import (
@@ -18,12 +28,14 @@ from apps.case.schemas.response import (
     CaseListItem,
     CaseResponse,
 )
+from apps.case.services.case_intake import CaseIntakeService
 from apps.case.services.case_service import CaseService
-from apps.case.types.common_types import CaseStatus
+from apps.case.types.common_types import CaseProcessingMethod, CaseStatus
 from apps.document_intake.models.document_intake import (
     DocumentIntakeSource,
     DocumentIntakeStatus,
 )
+from apps.users.models.user import Users
 from apps.users.utils import current_user, permission_required
 from core.types import DocumentType
 from core.utils.pagination import PaginatedResponse
@@ -54,6 +66,44 @@ async def create_case(
         BaseResponse containing the created case
     """
     return BaseResponse(data=await service.create_case(case))
+
+
+@router.post(
+    "/intake",
+    status_code=status.HTTP_202_ACCEPTED,
+    name="Case Intake",
+    description="Upload Excel files for case intake processing",
+    operation_id="case-intake",
+)
+async def case_intake(
+    processing_method: Annotated[
+        CaseProcessingMethod, Form(..., description="Case processing method")
+    ],
+    files: Annotated[
+        list[UploadFile], File(..., description="PDF files to process (max 10 files)")
+    ],
+    service: Annotated[CaseIntakeService, Depends()],
+    user: Annotated[Users, Depends(current_user)],
+) -> BaseResponse[SuccessResponse]:
+    """Handle case intake from PDF files.
+
+    Args:
+        processing_method: Method to process the cases (automatic/manual)
+        files: List of PDF files to process
+        service: Case service instance
+
+    Returns:
+        BaseResponse containing the intake processing details
+    """
+
+    return BaseResponse(
+        data=await service.process_case_intake(
+            processing_method=processing_method,
+            files=files,
+            user_email=user.get("user").email,
+            client_id=user.get("client_id"),
+        )
+    )
 
 
 @router.get(

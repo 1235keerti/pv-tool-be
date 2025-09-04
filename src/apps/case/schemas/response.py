@@ -3,7 +3,7 @@ from typing import List, Optional
 
 from pydantic import ConfigDict, Field
 
-from apps.case.types.common_types import CaseStatus
+from apps.case.types.common_types import CaseProcessingMethod, CaseStatus
 from apps.case.types.component_types import ComponentType
 from apps.document_intake.models.document_intake import (
     DocumentIntakeSource,
@@ -398,3 +398,22 @@ class CaseListResponse(CamelCaseModel):
     page: int = Field(..., description="Current page number")
     page_size: int = Field(..., description="Number of items per page")
     total_pages: int = Field(..., description="Total number of pages")
+
+
+class CaseIntakeResponse(CamelCaseModel):
+    """Response schema for case intake."""
+
+    processing_id: str = Field(..., description="Unique ID for tracking the processing")
+    processing_method: CaseProcessingMethod = Field(
+        ..., description="Selected processing method"
+    )
+    total_files: int = Field(..., description="Total number of files uploaded")
+    status: str = Field(
+        default="processing", description="Current status of the processing"
+    )
+    message: str = Field(
+        default="Files uploaded successfully and processing started",
+        description="Status message",
+    )
+
+    model_config = ConfigDict(from_attributes=True)

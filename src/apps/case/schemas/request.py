@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from typing import Any, List, Optional
 
+from fastapi import UploadFile
 from pydantic import Field, field_validator
 from ulid import ULID
 
@@ -11,7 +12,11 @@ from apps.case.exceptions import (
     InvalidULIDFormatError,
     MultipleSequenceTypesError,
 )
-from apps.case.types.common_types import CaseStatus, ReporterTypeEnums
+from apps.case.types.common_types import (
+    CaseProcessingMethod,
+    CaseStatus,
+    ReporterTypeEnums,
+)
 from apps.case.types.component_types import ComponentType
 from apps.document_intake.models.document_intake import (
     DocumentIntakeSource,
@@ -605,3 +610,34 @@ class CaseListFilter(CamelCaseModel):
         if lrd_from and lrd_to and lrd_from > lrd_to:
             raise InvalidDateFilterException
         return lrd_to
+
+
+class CaseIntakeCreate(CamelCaseModel):
+    """Schema for case intake creation."""
+
+    processing_method: CaseProcessingMethod = Field(
+        ..., description="Method to process the case (automatic/manual)"
+    )
+    files: list[UploadFile] = Field(
+        ..., description="List of Excel files to process. Maximum 10 files allowed."
+    )
+
+    @field_validator("files")
+    @classmethod
+    def validate_files(cls, v: list[UploadFile]) -> list[UploadFile]:
+        """Validate file uploads."""
+        if not v:
+            raise ValueError("At least one file is required")
+        if len(v) > 10:
+            raise ValueError("Maximum 10 files allowed")
+
+        allowed_types = {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",  # .xlsx
+            "application/vnd.ms-excel",  # .xls
+        }
+
+        for file in v:
+            if file.content_type not in allowed_types:
+                raise ValueError("Only Excel files (.xlsx, .xls) are allowed")
+
+        return v

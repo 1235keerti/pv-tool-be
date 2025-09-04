@@ -26,3 +26,10 @@ class CaseStatus(StrEnum):
     OPEN = "Open"
     CLOSED = "Closed"
     ARCHIVED = "Archived"
+
+
+class CaseProcessingMethod(StrEnum):
+    """Enum for case processing methods."""
+
+    AUTOMATIC = "AUTOMATIC"
+    MANUAL = "MANUAL"
