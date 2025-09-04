@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import sentry_sdk
@@ -9,8 +10,9 @@ from cryptography.hazmat.primitives import padding as crypto_padding
 from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from fastapi import Request
+from fastapi import Request, UploadFile
 from sqlalchemy import select
+from ulid import ULID
 
 import constants
 from apps.mail_box_config.models.credentials import MicrosoftCredentialsConfig
@@ -20,6 +22,7 @@ from apps.tenant.models.models import Tenant
 from apps.users.exceptions import EmptyDescriptionException, InvalidEncryptedData
 from config import settings
 from core.auth import access, refresh
+from core.aws_client import s3_client
 from core.db import async_session
 
 
@@ -271,3 +274,31 @@ def format_client_roles(data: dict, value_type: str) -> dict:
     final_sentence = " and ".join(sentences) + "."
 
     return {"assignments": final_sentence}
+
+
+def upload_file_to_s3(client_id: str | None, file: UploadFile) -> str:
+    """
+    Uploads the given file to S3 and returns the S3 object key (or URL if you prefer).
+    Implement your boto3 logic here.
+    """
+    try:
+        # Example shape you'll implement:
+        key = f"clients/{client_id}/cases/{ULID()}-{os.path.basename(file.filename)}"
+        s3_client.put_object(
+            Bucket=settings.AWS_S3_BUCKET,
+            Key=key,
+            Body=file.file,  # file.file is a file-like object
+            ContentType=file.content_type or "application/octet-stream",
+        )
+        return key
+    except Exception as e:
+        raise e
+
+
+def download_file_from_s3(s3_key: str) -> bytes:
+    """Download a file from S3 and return the content."""
+    try:
+        response = s3_client.get_object(Bucket=settings.AWS_S3_BUCKET, Key=s3_key)
+        return response["Body"].read()
+    except Exception as e:
+        raise e

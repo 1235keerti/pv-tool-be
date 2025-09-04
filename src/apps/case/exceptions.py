@@ -72,3 +72,15 @@ class InvalidDateFilterException(BadRequestError):
     """Exception raised when a date filter is invalid."""
 
     message = messages.INVALID_DATE_FILTER
+
+
+class FileUploadError(BadRequestError):
+    """Exception raised when a file upload fails."""
+
+    message = messages.FILE_UPLOAD_ERROR
+
+
+class FileDownloadError(BadRequestError):
+    """Exception raised when a file download fails."""
+
+    message = messages.FILE_DOWNLOAD_ERROR
