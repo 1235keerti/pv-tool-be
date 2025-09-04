@@ -16,10 +16,7 @@ from apps.company_product.exceptions import (
     ActiveSubstanceNotFoundError,
     InvalidStrengthUnitError,
 )
-from apps.company_product.exceptions.active_substance import (
-    DuplicateCombinationError,
-    SlugAlreadyExistsError,
-)
+from apps.company_product.exceptions.active_substance import DuplicateCombinationError
 from apps.company_product.models.active_substance import ActiveSubstance
 from apps.company_product.schemas.response import (
     ActiveSubstanceBaseResponse,
@@ -79,17 +76,21 @@ class ActiveSubstanceService:
         Raises:
             DuplicateCombinationError: If a duplicate is found
         """
-        query = select(ActiveSubstance).options(
-            load_only(ActiveSubstance.ingredient_name),
-            load_only(ActiveSubstance.term_id),
-            load_only(ActiveSubstance.strength_value),
-            load_only(ActiveSubstance.is_active),
-        ).where(
-            and_(
-                ActiveSubstance.ingredient_name == ingredient_name,
-                ActiveSubstance.term_id == term_id,
-                ActiveSubstance.strength_value == strength_value,
-                ActiveSubstance.is_active,
+        query = (
+            select(ActiveSubstance)
+            .options(
+                load_only(ActiveSubstance.ingredient_name),
+                load_only(ActiveSubstance.term_id),
+                load_only(ActiveSubstance.strength_value),
+                load_only(ActiveSubstance.is_active),
+            )
+            .where(
+                and_(
+                    ActiveSubstance.ingredient_name == ingredient_name,
+                    ActiveSubstance.term_id == term_id,
+                    ActiveSubstance.strength_value == strength_value,
+                    ActiveSubstance.is_active,
+                )
             )
         )
 
@@ -97,7 +98,7 @@ class ActiveSubstanceService:
         if existing:
             raise DuplicateCombinationError()
 
-    async def _generate_unique_slug(
+    async def _generate_active_substance_unique_slug(
         self,
         ingredient_name: str,
         term_id: str,
@@ -137,7 +138,7 @@ class ActiveSubstanceService:
         if not existing:
             return base_slug
 
-        raise SlugAlreadyExistsError()
+        raise DuplicateCombinationError()
 
     async def create_active_substance(
         self,
@@ -178,7 +179,7 @@ class ActiveSubstanceService:
         )
 
         # Generate slug
-        slug = await self._generate_unique_slug(
+        slug = await self._generate_active_substance_unique_slug(
             ingredient_name, term_id, strength_value, strength_unit_value, client_id
         )
 
@@ -408,7 +409,7 @@ class ActiveSubstanceService:
 
         # Regenerate slug if any of the slug components changed
         if any([ingredient_name, term_id, strength_value]):
-            active_substance.slug = await self._generate_unique_slug(
+            active_substance.slug = await self._generate_active_substance_unique_slug(
                 active_substance.ingredient_name,
                 active_substance.term_id,
                 active_substance.strength_value,

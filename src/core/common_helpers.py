@@ -250,3 +250,24 @@ def extract_ip_address(request: Request) -> str | None:
         return request.client.host
 
     return None
+
+
+def format_client_roles(data: dict, value_type: str) -> dict:
+    """
+    data: dict with 'assignments' key
+          Example: {"assignments": [{'client_name': 'Demo2', 'role_name': 'Tester'}]}
+    value_type: 'old' or 'new'
+    """
+    action = (
+        "was previously assigned to" if value_type == "old" else "has been assigned to"
+    )
+
+    sentences = [
+        f"Role {item['role_name']} {action} client {item['client_name']}"
+        for item in data.get("assignments", [])
+    ]
+
+    # Join with " and " for readability
+    final_sentence = " and ".join(sentences) + "."
+
+    return {"assignments": final_sentence}

@@ -28,7 +28,9 @@ async def get_audit_logs(
     param: Annotated[Params, Depends()],
     from_date: Annotated[datetime, Query(description="Start date (YYYY-MM-DD)")],
     to_date: Annotated[datetime, Query(description="End date (YYYY-MM-DD)")],
-    module_name: Annotated[AuditLogModule, Query(description="Filter by module name")],
+    module_name: Annotated[
+        AuditLogModule | None, Query(description="Filter by module name")
+    ] = None,
     operation_type: Annotated[
         AuditLogOperationType | None, Query(description="Filter by operation type")
     ] = None,
@@ -86,7 +88,9 @@ async def get_audit_logs(
 async def export_audit_logs(
     from_date: Annotated[datetime, Query(description="Start date (YYYY-MM-DD)")],
     to_date: Annotated[datetime, Query(description="End date (YYYY-MM-DD)")],
-    module_name: Annotated[AuditLogModule, Query(description="Filter by module name")],
+    module_name: Annotated[
+        AuditLogModule | None, Query(description="Filter by module name")
+    ] = None,
     operation_type: Annotated[
         AuditLogOperationType | None, Query(description="Filter by operation type")
     ] = None,

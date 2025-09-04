@@ -119,6 +119,11 @@ class Settings(BaseSettings):
     WORKER_POOL: Optional[str] = Field(None, alias="WORKER_POOL")
     SENTRY_SDK_DSN: Optional[str] = Field(None, alias="SENTRY_SDK_DSN")
 
+    AWS_ACCESS_KEY_ID: Optional[str] = Field(None, alias="AWS_ACCESS_KEY_ID")
+    AWS_SECRET_ACCESS_KEY: Optional[str] = Field(None, alias="AWS_SECRET_ACCESS_KEY")
+    AWS_REGION: Optional[str] = Field(None, alias="AWS_REGION")
+    AWS_S3_BUCKET: Optional[str] = Field(None, alias="AWS_S3_BUCKET")
+
     model_config = {"env_file": ".env", "extra": "ignore"}
 
     # Add a root validator for required fields

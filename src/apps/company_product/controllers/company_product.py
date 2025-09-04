@@ -466,7 +466,9 @@ async def update_company_product_status(
     existing_company_product = await service.get_company_product_by_id(
         company_product_id, client_id=user.get("client_id")
     )
-    old_data = {"is_active": existing_company_product.is_active}
+    old_data = {
+        "is_active": "Active" if existing_company_product.is_active else "Inactive"
+    }
 
     result = await service.update_company_product_status(
         company_product_id=company_product_id,
@@ -483,7 +485,7 @@ async def update_company_product_status(
             session_record_name=existing_company_product.slug,
             module_name=AuditLogModule.COMPANY_PRODUCT,
             old_data=old_data,
-            new_data={"is_active": result.is_active},
+            new_data={"is_active": "Active" if result.is_active else "Inactive"},
             reason=STATUS_CHANGED_REASON,
             record_name=existing_company_product.slug,
         )

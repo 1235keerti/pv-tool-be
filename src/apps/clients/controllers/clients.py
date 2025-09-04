@@ -269,7 +269,7 @@ async def change_client_status(
     # Get existing client data for audit comparison
     existing_client = await service.get_client_by_id(client_id)
     reason = STATUS_CHANGED_REASON
-    old_data = {"is_active": existing_client.is_active}
+    old_data = {"is_active": "Active" if existing_client.is_active else "Inactive"}
 
     # Change client status
     result = await service.change_client_status(
@@ -286,7 +286,7 @@ async def change_client_status(
         session_record_name=existing_client.name,
         module_name=AuditLogModule.CLIENTS,
         old_data=old_data,
-        new_data={"is_active": existing_client.is_active},
+        new_data={"is_active": "Active" if existing_client.is_active else "Inactive"},
         reason=reason,
         record_name=existing_client.name,
     )

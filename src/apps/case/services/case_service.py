@@ -1,14 +1,14 @@
-"""Case service module."""
-
+import os
 from datetime import datetime
 from typing import Annotated, Any, List, Optional, Union
 
-from fastapi import Depends
+from fastapi import Depends, UploadFile
 from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import paginate
 from sqlalchemy import Select, and_, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, load_only, selectinload
+from ulid import ULID
 
 from apps.ai_extraction.models.doctype import DocTypeModel
 from apps.case.constants import messages
@@ -74,7 +74,9 @@ from apps.document_intake.models.document_intake import DocumentIntakeHistory
 from apps.master_modules.exception import InvalidRequestException
 from apps.master_modules.models.setup import LookupValuesModel
 from apps.media.models.media import Media
+from config import settings
 from constants.date_formats import DATE_ONLY, DATE_ONLY_DASH
+from core.aws_client import s3_client
 from core.db import db_session
 from core.utils import logger
 from core.utils.pagination import PaginatedResponse, PaginationParams
@@ -2329,3 +2331,22 @@ class CaseService:
         result.items = response_items
 
         return result
+
+    async def upload_file_to_s3(self, file: UploadFile) -> str:
+        """
+        Uploads the given file to S3 and returns the S3 object key (or URL if you prefer).
+        Implement your boto3 logic here.
+        """
+        try:
+            # Example shape you'll implement:
+            key = f"uploads/{ULID()}-{os.path.basename(file.filename)}"
+            s3_client.put_object(
+                Bucket=settings.AWS_S3_BUCKET,
+                Key=key,
+                Body=file.file,  # file.file is a file-like object
+                ContentType=file.content_type or "application/octet-stream",
+            )
+            return key
+        except Exception as e:
+            logger.error(f"Error uploading file to S3: {e}", exc_info=True)
+            raise e

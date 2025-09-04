@@ -35,7 +35,11 @@ from apps.clients.models.clients import Clients
 from apps.company_product.models.active_substance import ActiveSubstance
 from apps.company_product.models.company_product import CompanyProduct
 from apps.roles.models.roles import Roles
-from apps.system_audit_trial.constants import AuditLogModule, AuditLogOperationType
+from apps.system_audit_trial.constants import (
+    FIELD_NAME_MAPPING,
+    AuditLogModule,
+    AuditLogOperationType,
+)
 from apps.system_audit_trial.models import AuditFieldChange, AuditSession
 from apps.system_audit_trial.schemas.response import (
     AuditLogsListResponse,
@@ -58,6 +62,13 @@ class SystemAuditTrialService:
 
     def __init__(self, session: Annotated[AsyncSession, Depends(db_session)]) -> None:
         self.session = session
+
+    def prettify_field_name(self, field_name: str) -> str:
+        """
+        Convert internal field names to user-friendly labels.
+        If not found in mapping, return original.
+        """
+        return FIELD_NAME_MAPPING.get(field_name, field_name)
 
     def _format_metadata(self, data: Dict[str, Any]) -> List[Dict[str, Any]]:
         """
@@ -133,7 +144,7 @@ class SystemAuditTrialService:
                         # Newly added module
                         diffs.append(
                             {
-                                "fieldName": key,
+                                "fieldName": self.prettify_field_name(key),
                                 "oldValue": "",
                                 "newValue": str(sorted(new_item)),
                                 "recordName": record_name,
@@ -143,7 +154,7 @@ class SystemAuditTrialService:
                         # Removed module
                         diffs.append(
                             {
-                                "fieldName": key,
+                                "fieldName": self.prettify_field_name(key),
                                 "oldValue": str(sorted(old_item)),
                                 "newValue": "",
                                 "recordName": record_name,
@@ -153,7 +164,7 @@ class SystemAuditTrialService:
                         # Permissions changed
                         diffs.append(
                             {
-                                "fieldName": key,
+                                "fieldName": self.prettify_field_name(key),
                                 "oldValue": str(sorted(old_item)),
                                 "newValue": str(sorted(new_item)),
                                 "recordName": record_name,
@@ -164,7 +175,7 @@ class SystemAuditTrialService:
                     if old_item != new_item:
                         diffs.append(
                             {
-                                "fieldName": key,
+                                "fieldName": self.prettify_field_name(key),
                                 "oldValue": (
                                     str(old_item) if old_item is not None else ""
                                 ),
@@ -220,7 +231,7 @@ class SystemAuditTrialService:
                         # Simple value - create normal field change
                         field_changes.append(
                             {
-                                "fieldName": field_name,
+                                "fieldName": self.prettify_field_name(field_name),
                                 "oldValue": None,
                                 "newValue": str(new_value),
                                 "recordName": record_name,
@@ -261,7 +272,7 @@ class SystemAuditTrialService:
                         # Simple value - create normal field change
                         field_changes.append(
                             {
-                                "fieldName": field_name,
+                                "fieldName": self.prettify_field_name(field_name),
                                 "oldValue": (
                                     str(old_value) if old_value is not None else None
                                 ),
@@ -360,7 +371,7 @@ class SystemAuditTrialService:
         self,
         from_date: OptionalType[datetime] = None,
         to_date: OptionalType[datetime] = None,
-        module_name: OptionalType[str] = None,
+        module_name: OptionalType[str | None] = None,
         operation_type: OptionalType[str] = None,
         from_user_id: OptionalType[str] = None,
         record_id: OptionalType[str] = None,
@@ -444,6 +455,25 @@ class SystemAuditTrialService:
                     load_only(CompanyProduct.id, CompanyProduct.slug)
                 )
             )
+        else:
+            # If module name is not provided, load all module references
+            query = query.options(
+                selectinload(AuditSession.client_ref).options(
+                    load_only(Clients.id, Clients.name)
+                ),
+                selectinload(AuditSession.user_ref).options(
+                    load_only(Users.id, Users.email)
+                ),
+                selectinload(AuditSession.role_ref).options(
+                    load_only(Roles.id, Roles.name)
+                ),
+                selectinload(AuditSession.active_substance_ref).options(
+                    load_only(ActiveSubstance.id, ActiveSubstance.slug)
+                ),
+                selectinload(AuditSession.company_product_ref).options(
+                    load_only(CompanyProduct.id, CompanyProduct.slug)
+                ),
+            )
 
         # ... add more as you introduce refs
 
@@ -462,7 +492,7 @@ class SystemAuditTrialService:
         self,
         from_date: datetime,
         to_date: datetime,
-        module_name: AuditLogModule,
+        module_name: AuditLogModule | None = None,
         operation_type: OptionalType[AuditLogOperationType] = None,
         from_user_id: OptionalType[str] = None,
         record_id: OptionalType[str] = None,
@@ -553,7 +583,7 @@ class SystemAuditTrialService:
         self,
         from_date: datetime,
         to_date: datetime,
-        module_name: AuditLogModule,
+        module_name: AuditLogModule | None = None,
         operation_type: OptionalType[AuditLogOperationType] = None,
         from_user_id: OptionalType[str] = None,
         record_id: OptionalType[str] = None,
@@ -716,7 +746,9 @@ class SystemAuditTrialService:
                     ]
 
                     for change in all_field_changes:
-                        field_name = change.get("fieldName", "Unknown")
+                        field_name = self.prettify_field_name(
+                            change.get("fieldName", "Unknown")
+                        )
                         old_value = change.get("oldValue")
                         new_value = change.get("newValue")
                         record_name = change.get("recordName", "N/A")

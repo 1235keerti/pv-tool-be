@@ -184,3 +184,196 @@ UPDATE roles
 SET is_locked = true, updated_at = NOW() 
 WHERE slug = 'super-admin';
 '''
+
+# Pre-generate ULIDs for the 4 modules Start
+MID_CASE_MGMT       = str(ULID())
+MID_CASE_INTAKE     = str(ULID())
+MID_CASE_PROCESSING = str(ULID())
+MID_CASE_LIST       = str(ULID())
+
+# Child module slugs (that receive permissions)
+_child_module_slugs = ["case-intake", "case-processing", "case-list"]
+# Permission slugs you seed elsewhere ("View","Edit","Lock","Delete","Audit" -> slugify lowercased)
+_permission_slugs   = ["view", "edit", "lock", "delete", "audit"]
+
+sql_for_case_management_module = [
+    # 1) Case Management (root)
+    f"""
+    WITH super_admin_user AS (
+      SELECT u.id
+      FROM users u
+      JOIN user_role_link url ON url.user_id = u.id AND url.deleted_at IS NULL
+      JOIN roles r ON r.id = url.role_id AND r.slug = 'super-admin' AND r.deleted_at IS NULL
+      WHERE u.deleted_at IS NULL
+      ORDER BY u.created_at ASC
+      LIMIT 1
+    )
+    INSERT INTO modules (
+      id, name, slug, description, meta_data, parent_module_id,
+      created_at, updated_at, deleted_at, created_by, updated_by
+    )
+    SELECT '{MID_CASE_MGMT}',
+           'Case Management', 'case-management', NULL, NULL, NULL,
+           NOW(), NOW(), NULL,
+           (SELECT id FROM super_admin_user), (SELECT id FROM super_admin_user)
+    WHERE NOT EXISTS (SELECT 1 FROM modules WHERE slug = 'case-management');
+    """,
+
+    # 2) Case Intake (child of case-management)
+    f"""
+    WITH super_admin_user AS (
+      SELECT u.id
+      FROM users u
+      JOIN user_role_link url ON url.user_id = u.id AND url.deleted_at IS NULL
+      JOIN roles r ON r.id = url.role_id AND r.slug = 'super-admin' AND r.deleted_at IS NULL
+      WHERE u.deleted_at IS NULL
+      ORDER BY u.created_at ASC
+      LIMIT 1
+    )
+    INSERT INTO modules (
+      id, name, slug, description, meta_data, parent_module_id,
+      created_at, updated_at, deleted_at, created_by, updated_by
+    )
+    SELECT '{MID_CASE_INTAKE}',
+           'Case Intake', 'case-intake', NULL, NULL,
+           (SELECT id FROM modules WHERE slug='case-management' AND deleted_at IS NULL LIMIT 1),
+           NOW(), NOW(), NULL,
+           (SELECT id FROM super_admin_user), (SELECT id FROM super_admin_user)
+    WHERE NOT EXISTS (SELECT 1 FROM modules WHERE slug = 'case-intake');
+    """,
+
+    # 3) Case Processing (child of case-management)
+    f"""
+    WITH super_admin_user AS (
+      SELECT u.id
+      FROM users u
+      JOIN user_role_link url ON url.user_id = u.id AND url.deleted_at IS NULL
+      JOIN roles r ON r.id = url.role_id AND r.slug = 'super-admin' AND r.deleted_at IS NULL
+      WHERE u.deleted_at IS NULL
+      ORDER BY u.created_at ASC
+      LIMIT 1
+    )
+    INSERT INTO modules (
+      id, name, slug, description, meta_data, parent_module_id,
+      created_at, updated_at, deleted_at, created_by, updated_by
+    )
+    SELECT '{MID_CASE_PROCESSING}',
+           'Case Processing', 'case-processing', NULL, NULL,
+           (SELECT id FROM modules WHERE slug='case-management' AND deleted_at IS NULL LIMIT 1),
+           NOW(), NOW(), NULL,
+           (SELECT id FROM super_admin_user), (SELECT id FROM super_admin_user)
+    WHERE NOT EXISTS (SELECT 1 FROM modules WHERE slug = 'case-processing');
+    """,
+
+    # 4) Case List (child of case-management)
+    f"""
+    WITH super_admin_user AS (
+      SELECT u.id
+      FROM users u
+      JOIN user_role_link url ON url.user_id = u.id AND url.deleted_at IS NULL
+      JOIN roles r ON r.id = url.role_id AND r.slug = 'super-admin' AND r.deleted_at IS NULL
+      WHERE u.deleted_at IS NULL
+      ORDER BY u.created_at ASC
+      LIMIT 1
+    )
+    INSERT INTO modules (
+      id, name, slug, description, meta_data, parent_module_id,
+      created_at, updated_at, deleted_at, created_by, updated_by
+    )
+    SELECT '{MID_CASE_LIST}',
+           'Case List', 'case-list', NULL, NULL,
+           (SELECT id FROM modules WHERE slug='case-management' AND deleted_at IS NULL LIMIT 1),
+           NOW(), NOW(), NULL,
+           (SELECT id FROM super_admin_user), (SELECT id FROM super_admin_user)
+    WHERE NOT EXISTS (SELECT 1 FROM modules WHERE slug = 'case-list');
+    """,
+
+    # 5) Ensure created_by/updated_by
+    """
+    WITH super_admin_user AS (
+      SELECT u.id
+      FROM users u
+      JOIN user_role_link url ON url.user_id = u.id AND url.deleted_at IS NULL
+      JOIN roles r ON r.id = url.role_id AND r.slug = 'super-admin' AND r.deleted_at IS NULL
+      WHERE u.deleted_at IS NULL
+      ORDER BY u.created_at ASC
+      LIMIT 1
+    )
+    UPDATE modules
+    SET created_by = COALESCE(created_by, (SELECT id FROM super_admin_user)),
+        updated_by = COALESCE(updated_by, (SELECT id FROM super_admin_user))
+    WHERE slug IN ('case-management','case-intake','case-processing','case-list');
+    """,
+]
+
+# 6) Link ALL permissions to child modules (generate ULID per row in Python)
+for mod_slug in _child_module_slugs:
+    for perm_slug in _permission_slugs:
+        link_id = str(ULID())
+        sql_for_case_management_module.append(
+            f"""
+            WITH super_admin_user AS (
+              SELECT u.id
+              FROM users u
+              JOIN user_role_link url ON url.user_id = u.id AND url.deleted_at IS NULL
+              JOIN roles r ON r.id = url.role_id AND r.slug = 'super-admin' AND r.deleted_at IS NULL
+              WHERE u.deleted_at IS NULL
+              ORDER BY u.created_at ASC
+              LIMIT 1
+            )
+            INSERT INTO module_permission_link (
+              id, module_id, permission_id, created_at, updated_at, deleted_at, created_by, updated_by
+            )
+            SELECT '{link_id}',
+                   (SELECT id FROM modules WHERE slug = '{mod_slug}' AND deleted_at IS NULL LIMIT 1),
+                   (SELECT id FROM permissions WHERE slug = '{perm_slug}' AND deleted_at IS NULL LIMIT 1),
+                   NOW(), NOW(), NULL,
+                   (SELECT id FROM super_admin_user),
+                   (SELECT id FROM super_admin_user)
+            WHERE NOT EXISTS (
+              SELECT 1
+              FROM module_permission_link mpl
+              JOIN modules m ON m.id = mpl.module_id
+              JOIN permissions p ON p.id = mpl.permission_id
+              WHERE m.slug = '{mod_slug}' AND p.slug = '{perm_slug}'
+            );
+            """
+        )
+
+# 7) Grant SUPER ADMIN all those permissions on child modules (ULID per row)
+for mod_slug in _child_module_slugs:
+    for perm_slug in _permission_slugs:
+        rmp_id = str(ULID())
+        sql_for_case_management_module.append(
+            f"""
+            WITH super_admin_user AS (
+              SELECT u.id
+              FROM users u
+              JOIN user_role_link url ON url.user_id = u.id AND url.deleted_at IS NULL
+              JOIN roles r ON r.id = url.role_id AND r.slug = 'super-admin' AND r.deleted_at IS NULL
+              WHERE u.deleted_at IS NULL
+              ORDER BY u.created_at ASC
+              LIMIT 1
+            )
+            INSERT INTO role_module_permission_link (
+              id, role_id, module_id, permission_id, created_at, updated_at, deleted_at, created_by, updated_by
+            )
+            SELECT '{rmp_id}',
+                   (SELECT id FROM roles WHERE slug = 'super-admin' AND deleted_at IS NULL LIMIT 1),
+                   (SELECT id FROM modules WHERE slug = '{mod_slug}' AND deleted_at IS NULL LIMIT 1),
+                   (SELECT id FROM permissions WHERE slug = '{perm_slug}' AND deleted_at IS NULL LIMIT 1),
+                   NOW(), NOW(), NULL,
+                   (SELECT id FROM super_admin_user),
+                   (SELECT id FROM super_admin_user)
+            WHERE NOT EXISTS (
+              SELECT 1
+              FROM role_module_permission_link r
+              JOIN roles rr ON rr.id = r.role_id
+              JOIN modules m ON m.id = r.module_id
+              JOIN permissions p ON p.id = r.permission_id
+              WHERE rr.slug = 'super-admin' AND m.slug = '{mod_slug}' AND p.slug = '{perm_slug}'
+            );
+            """
+        )
+
+# Pre-generate ULIDs for the 4 modules End
