@@ -16,8 +16,9 @@ from apps.mail_box_config.exceptions import (
     MailBoxAlreadyConfigured,
     MailBoxConfigNotFound,
 )
-from apps.mail_box_config.helper import revoke_running_task
+from apps.mail_box_config.helper import mask_password, revoke_running_task
 from apps.mail_box_config.models.mail_box import MicrosoftMailBoxConfig
+from apps.mail_box_config.schemas.response import MailBoxConfigDetailsResponse
 from core.common_helpers import fetch_outlook_settings
 from core.db import db_session, redis
 from core.types import FrequencyType, Providers
@@ -126,11 +127,16 @@ class MailBoxService:
 
         # Mask the app password before returning
         if mail_box_config.app_password:
-            from apps.mail_box_config.helper import mask_password
 
-            mail_box_config.app_password = mask_password(mail_box_config.app_password)
+            masked_password = mask_password(mail_box_config.app_password)
 
-        return mail_box_config
+        return MailBoxConfigDetailsResponse(
+            id=mail_box_config.id,
+            recipient_email=mail_box_config.recipient_email,
+            app_password=masked_password,
+            frequency=mail_box_config.frequency,
+            is_active=mail_box_config.is_active,
+        )
 
     async def get_mail_box_config_list(
         self, client_id: str, page_params: Params
