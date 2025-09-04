@@ -24,7 +24,6 @@ from config import settings
 from core.auth import access, refresh
 from core.aws_client import s3_client
 from core.db import async_session
-from core.utils import logger
 
 
 async def create_tokens(user_id: str, client_slug: str) -> dict[str, str]:
@@ -293,7 +292,6 @@ def upload_file_to_s3(client_id: str | None, file: UploadFile) -> str:
         )
         return key
     except Exception as e:
-        logger.error(f"Error uploading file to S3: {e}", exc_info=True)
         raise e
 
 
@@ -303,5 +301,4 @@ def download_file_from_s3(s3_key: str) -> bytes:
         response = s3_client.get_object(Bucket=settings.AWS_S3_BUCKET, Key=s3_key)
         return response["Body"].read()
     except Exception as e:
-        logger.error(f"Error downloading file from S3: {e}", exc_info=True)
         raise e

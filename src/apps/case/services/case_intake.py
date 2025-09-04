@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.case.constants.messages import PROCESSING_STARTED
+from apps.case.exceptions import FileUploadError
 from apps.case.types.common_types import CaseProcessingMethod
 from constants.config import ALLOWED_ATTACHMENT_EXTENSIONS
 from core.common_helpers import upload_file_to_s3
@@ -52,36 +53,26 @@ class CaseIntakeService:
                     detail=f"File {file.filename} is not a PDF file. Only PDF files are allowed.",
                 )
 
-        try:
             # Process each file
-            for file in files:
-                try:
-                    # Upload file to S3 and get the key for media table
-                    s3_key = upload_file_to_s3(client_id, file)
-                    logger.info(f"File uploaded to S3 with key: {s3_key}")
+        for file in files:
+            try:
+                # Upload file to S3 and get the key for media table
+                s3_key = upload_file_to_s3(client_id, file)
+                logger.info(f"File uploaded to S3 with key: {s3_key}")
 
-                    # Create celery task for processing
-                    task = process_case_intake_file.apply_async(
-                        kwargs={
-                            "s3_key": str(s3_key),  # Pass S3 key for media table
-                            "original_filename": file.filename,
-                            "processing_method": processing_method,
-                            "user_email": user_email,
-                            "client_id": client_id,
-                        }
-                    )
-                    logger.info(f"Created task with ID: {task.id}")
+                # Create celery task for processing
+                task = process_case_intake_file.apply_async(
+                    kwargs={
+                        "s3_key": str(s3_key),  # Pass S3 key for media table
+                        "original_filename": file.filename,
+                        "processing_method": processing_method,
+                        "user_email": user_email,
+                        "client_id": client_id,
+                    }
+                )
+                logger.info(f"Created task with ID: {task.id}")
 
-                except Exception as e:
-                    logger.error(f"Error processing file {file.filename}: {str(e)}")
-                    raise HTTPException(
-                        status_code=500,
-                        detail=f"Failed to process file {file.filename}: {str(e)}",
-                    )
+            except Exception as e:
+                raise FileUploadError(f"Error uploading file to S3: {e}")
 
-            return SuccessResponse(message=PROCESSING_STARTED)
-
-        except Exception as e:
-            raise HTTPException(
-                status_code=500, detail=f"Failed to process files: {str(e)}"
-            )
+        return SuccessResponse(message=PROCESSING_STARTED)
