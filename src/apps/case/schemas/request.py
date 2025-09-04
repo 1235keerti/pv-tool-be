@@ -38,8 +38,6 @@ class CaseIntakeHistoryFilter(CamelCaseModel):
     date_of_intake_to: Optional[datetime] = None
     code: Optional[DocumentType] = None
     status: Optional[DocumentIntakeStatus] = None
-    page: int = 1
-    page_size: int = 10
 
 
 class CaseNumberComponentCreate(CamelCaseModel):
@@ -573,6 +571,7 @@ class CaseDetailsUpdate(CamelCaseModel):
     literatures: Optional[List[CaseLiteratureUpdate]] = None
     clinical_study: Optional[CaseClinicalStudyUpdate] = None
     laboratory_tests: Optional[List[LaboratoryUpdate]] = None
+    reason: Optional[str] = None
 
 
 class CaseListFilter(CamelCaseModel):

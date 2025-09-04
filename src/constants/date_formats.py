@@ -10,6 +10,7 @@ ISO_DATETIME_NO_TZ = "%Y-%m-%dT%H:%M:%S"
 DATE_ONLY = "%Y-%m-%d"
 DATE_ONLY_SLASH = "%Y/%m/%d"
 DATE_ONLY_DOT = "%Y.%m.%d"
+DATE_ONLY_DASH = "%d-%m-%Y"
 
 # Time only formats
 TIME_ONLY = "%H:%M:%S"

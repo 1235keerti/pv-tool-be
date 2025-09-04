@@ -113,3 +113,5 @@ MAIL_BOX_CONFIG_UPDATED = "Mail box config updated successfully"
 MAIL_BOX_STATUS_UPDATED = "Mail box status updated successfully"
 
 STATUS_CHANGED_REASON = "Status changed"
+
+NO_ATTACHMENT_FOUND_IN_EMAIL = "No Attachment Found In The Email"

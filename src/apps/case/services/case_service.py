@@ -10,12 +10,12 @@ from sqlalchemy import Select, and_, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, load_only, selectinload
 
+from apps.ai_extraction.models.doctype import DocTypeModel
 from apps.case.constants import messages
 from apps.case.constants.messages import CASE_DETAILS_UPDATED_SUCCESSFULLY
 from apps.case.exceptions import (
     CaseNotFoundError,
     ConfigurationNotFoundError,
-    DuplicateCaseNumberError,
     DuplicateConfigComponentsError,
     LookupValueNotFoundException,
     NoActiveConfigurationError,
@@ -40,7 +40,6 @@ from apps.case.models import (
 )
 from apps.case.models.reporter_info import ReporterInfoModel
 from apps.case.schemas.request import (
-    CaseCreate,
     CaseDetailsUpdate,
     CaseIntakeHistoryFilter,
     CaseListFilter,
@@ -74,7 +73,10 @@ from apps.clients.models.clients import Clients
 from apps.document_intake.models.document_intake import DocumentIntakeHistory
 from apps.master_modules.exception import InvalidRequestException
 from apps.master_modules.models.setup import LookupValuesModel
+from apps.media.models.media import Media
+from constants.date_formats import DATE_ONLY, DATE_ONLY_DASH
 from core.db import db_session
+from core.utils import logger
 from core.utils.pagination import PaginatedResponse, PaginationParams
 from core.utils.schema import SuccessResponse
 
@@ -718,49 +720,6 @@ class CaseService:
 
         return config.separator.join(parts)
 
-    async def create_case(self, case_data: CaseCreate) -> Case:
-        """Create a new case with generated case number"""
-
-        # Get active configuration
-        config = await self.get_active_configuration()
-        if not config:
-            raise NoActiveConfigurationError
-
-        # Generate case number
-        case_number = await self._generate_case_number(config)
-
-        # Check if case number already exists
-        existing_case = await self.get_case_by_number(case_number)
-        if existing_case:
-            raise DuplicateCaseNumberError
-
-        # Create case
-        case = Case(
-            case_number=case_number, config_id=config.id, meta_data=case_data.meta_data
-        )
-        self.session.add(case)
-        await self.session.flush()
-
-        return case
-
-    # async def get_case(self, case_number: str) -> Optional[Case]:
-    #     """Get a case by ID"""
-    #     response = await self.session.execute(
-    #         select(Case)
-    #         .options(selectinload(Case.config))
-    #         .where(Case.case_number == case_number)
-    #     )
-    #     return response.scalar_one_or_none()
-
-    async def get_case_by_number(self, case_number: str) -> Optional[Case]:
-        """Get a case by case number"""
-        response = await self.session.execute(
-            select(Case)
-            .options(selectinload(Case.config))
-            .where(Case.case_number == case_number)
-        )
-        return response.scalar_one_or_none()
-
     async def update_configuration(
         self, client_id: str, config_id: str, config: CaseNumberConfigurationCreate
     ) -> CaseNumberConfiguration:
@@ -890,7 +849,22 @@ class CaseService:
         """
         # Build base query with eager loading of doc_type
         query = select(DocumentIntakeHistory).options(
-            selectinload(DocumentIntakeHistory.doc_type)
+            load_only(
+                DocumentIntakeHistory.status,
+                DocumentIntakeHistory.source,
+                DocumentIntakeHistory.request_id,
+                DocumentIntakeHistory.doc_type_id,
+                DocumentIntakeHistory.media_id,
+                DocumentIntakeHistory.error_message,
+                DocumentIntakeHistory.created_at,
+                DocumentIntakeHistory.intake_by,
+            ),
+            selectinload(DocumentIntakeHistory.doc_type).load_only(
+                DocTypeModel.id, DocTypeModel.code
+            ),
+            selectinload(DocumentIntakeHistory.media).load_only(
+                Media.id, Media.file_name, Media.file_type
+            ),
         )
 
         # Apply filters
@@ -958,7 +932,15 @@ class CaseService:
         """
         # Get the lookup value by name (case insensitive)
         lookup_value = await self.session.scalar(
-            select(LookupValuesModel).where(
+            select(LookupValuesModel)
+            .options(
+                load_only(
+                    LookupValuesModel.id,
+                    LookupValuesModel.name,
+                    LookupValuesModel.is_active,
+                )
+            )
+            .where(
                 and_(
                     func.lower(LookupValuesModel.name) == func.lower(value_name),
                     LookupValuesModel.is_active,
@@ -982,7 +964,15 @@ class CaseService:
 
         # Get all lookup values in a single query
         lookup_values = await self.session.scalars(
-            select(LookupValuesModel).where(
+            select(LookupValuesModel)
+            .options(
+                load_only(
+                    LookupValuesModel.id,
+                    LookupValuesModel.name,
+                    LookupValuesModel.is_active,
+                )
+            )
+            .where(
                 and_(
                     func.lower(LookupValuesModel.name).in_(
                         [name.lower() for name in names]
@@ -1011,9 +1001,15 @@ class CaseService:
 
         # Get all lookup values in a single query
         lookup_values = await self.session.scalars(
-            select(LookupValuesModel).where(
-                and_(LookupValuesModel.id.in_(ids), LookupValuesModel.is_active)
+            select(LookupValuesModel)
+            .options(
+                load_only(
+                    LookupValuesModel.id,
+                    LookupValuesModel.name,
+                    LookupValuesModel.is_active,
+                )
             )
+            .where(and_(LookupValuesModel.id.in_(ids), LookupValuesModel.is_active))
         )
 
         # Create mapping of IDs to values
@@ -1084,7 +1080,7 @@ class CaseService:
         ):
             try:
                 latest_received_date = datetime.strptime(
-                    latest_received_str, "%d-%m-%Y"
+                    latest_received_str, DATE_ONLY_DASH
                 )
             except ValueError:
                 pass
@@ -1283,31 +1279,14 @@ class CaseService:
 
         # Handle laboratory tests
         laboratory_data_list = extraction_data.get("laboratory", [])
-        print(
-            "Raw Laboratory Data from extraction_data:",
-            extraction_data.get("laboratory"),
-        )  # Debug log
 
         if not isinstance(laboratory_data_list, list):
             laboratory_data_list = (
                 [laboratory_data_list] if laboratory_data_list else []
             )
-            print("Converted Laboratory Data List:", laboratory_data_list)  # Debug log
 
         for lab_data in laboratory_data_list:
-            print("Type of lab_data:", type(lab_data))  # Debug log
             if isinstance(lab_data, dict):
-                print(
-                    "Processing Lab Data:",
-                    {
-                        "test_name": lab_data.get("test_name"),
-                        "test_result": lab_data.get("test_result"),
-                        "result_unstructured_data": lab_data.get(
-                            "result_unstructured_data"
-                        ),
-                    },
-                )  # Debug log
-
                 laboratory = LaboratoryModel(
                     case_id=case.id,
                     test_date=lab_data.get("test_date"),
@@ -1324,28 +1303,11 @@ class CaseService:
                     comments=lab_data.get("comments"),
                 )
 
-                print(
-                    "Created Laboratory Model:",
-                    {
-                        "test_name": laboratory.test_name,
-                        "test_result": laboratory.test_result,
-                        "result_unstructured_data": laboratory.result_unstructured_data,
-                    },
-                )  # Debug log
-
                 session.add(laboratory)
                 await session.flush()
 
                 # Verify the data after flush
                 await session.refresh(laboratory)
-                print(
-                    "Laboratory Model after flush:",
-                    {
-                        "test_name": laboratory.test_name,
-                        "test_result": laboratory.test_result,
-                        "result_unstructured_data": laboratory.result_unstructured_data,
-                    },
-                )  # Debug log
 
         return case
 
@@ -2029,7 +1991,7 @@ class CaseService:
                 if isinstance(pub_date, str):
                     try:
                         update_data_dict["publication_date"] = datetime.strptime(
-                            pub_date, "%Y-%m-%d"
+                            pub_date, DATE_ONLY
                         ).date()
                     except ValueError:
                         pass
@@ -2253,6 +2215,9 @@ class CaseService:
             await self._update_laboratory_tests(case, update_data.laboratory_tests)
 
         await self.session.flush()
+        reason = update_data.reason
+        if reason:
+            logger.info(f"Case {case_id} updated with reason: {reason}")
         return SuccessResponse(message=CASE_DETAILS_UPDATED_SUCCESSFULLY)
 
     async def _validate_lookup_values(
@@ -2294,9 +2259,23 @@ class CaseService:
         """
         # Build base query with case_report_information relationship
         query = select(Case).options(
+            load_only(
+                Case.id,
+                Case.case_number,
+                Case.case_version,
+                Case.initial_recieved_date,
+                Case.latest_recieved_date,
+                Case.status,
+                Case.client_id,
+                Case.created_at,
+                Case.updated_at,
+            ),
             selectinload(Case.case_report_information).load_only(
-                CaseReportInformationModel.aer_lock_status
-            )
+                CaseReportInformationModel.aer_lock_status,
+                CaseReportInformationModel.case_locked_by,
+                CaseReportInformationModel.locked_reason,
+            ),
+            selectinload(Case.client).load_only(Clients.id, Clients.name),
         )
 
         # Apply filters

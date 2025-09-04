@@ -25,6 +25,7 @@ from apps.document_intake.services.document_intake_service import DocumentIntake
 from apps.media.constants import MediaType
 from apps.media.models.media import Media
 from config import settings
+from constants.messages import NO_ATTACHMENT_FOUND_IN_EMAIL
 from core.common_helpers import (
     capture_exception,
     fetch_mail_box_config,
@@ -404,7 +405,12 @@ def process_email_content(
             print("[EMAIL PROCESSING] Processing email without attachment")
             try:
                 request_id, intake_id = loop.run_until_complete(
-                    create_document_intake_entry(email_body=email_body, media_id=None)
+                    create_document_intake_entry(
+                        email_body=email_body,
+                        media_id=None,
+                        status=DocumentIntakeStatus.FAILED,
+                        error_message=NO_ATTACHMENT_FOUND_IN_EMAIL,
+                    )
                 )
                 print(
                     f"[REQUEST: {request_id}] Created intake entry without attachment, ID: {intake_id}"
@@ -734,36 +740,70 @@ def process_case_intake_file(
 
                         # 4. Create case from extraction if successful
                         if result.status == "success" and result.data:
-                            # Use current datetime for manual case creation
-                            # Remove timezone info to match database expectations
-                            current_time = datetime.now(UTC).replace(tzinfo=None)
-                            case = await CaseService.create_case_from_extraction(
-                                session=session,
-                                extraction_data=result.data,
-                                request_id=request_id,
-                                client_id=client_id,
-                                mail_date=current_time,  # Pass timezone-naive datetime
-                            )
-                            session.add(case)
-                            print(f"Created case with current datetime: {current_time}")
+                            try:
+                                # Use current datetime for manual case creation
+                                # Remove timezone info to match database expectations
+                                current_time = datetime.now(UTC).replace(tzinfo=None)
+                                case = await CaseService.create_case_from_extraction(
+                                    session=session,
+                                    extraction_data=result.data,
+                                    request_id=request_id,
+                                    client_id=client_id,
+                                    mail_date=current_time,  # Pass timezone-naive datetime
+                                )
+                                session.add(case)
+                                print(
+                                    f"Created case with current datetime: {current_time}"
+                                )
 
-                        # 5. Update intake history status
-                        intake_history = await session.get(
-                            DocumentIntakeHistory, intake_id
-                        )
-                        if intake_history:
-                            intake_history.status = (
-                                DocumentIntakeStatus.COMPLETED
-                                if result.status == "success"
-                                else DocumentIntakeStatus.FAILED
+                                # Update intake history status to COMPLETED only after successful case creation
+                                intake_history = await session.get(
+                                    DocumentIntakeHistory, intake_id
+                                )
+                                if intake_history:
+                                    intake_history.status = (
+                                        DocumentIntakeStatus.COMPLETED
+                                    )
+                                    intake_history.meta_data = {
+                                        **(intake_history.meta_data or {}),
+                                        "processing_method": processing_method,
+                                        "original_filename": original_filename,
+                                        "case_id": case.id,  # Store the created case ID
+                                    }
+
+                            except Exception as case_error:
+                                # Update intake history status for case creation failure
+                                intake_history = await session.get(
+                                    DocumentIntakeHistory, intake_id
+                                )
+                                if intake_history:
+                                    intake_history.status = DocumentIntakeStatus.FAILED
+                                    intake_history.error_message = (
+                                        f"Case creation failed: {str(case_error)}"
+                                    )
+                                    intake_history.meta_data = {
+                                        **(intake_history.meta_data or {}),
+                                        "processing_method": processing_method,
+                                        "original_filename": original_filename,
+                                        "error_type": "case_creation_error",
+                                    }
+                                raise case_error
+                        else:
+                            # AI extraction failed
+                            intake_history = await session.get(
+                                DocumentIntakeHistory, intake_id
                             )
-                            if result.error_message:
-                                intake_history.error_message = result.error_message
-                            intake_history.meta_data = {
-                                **(intake_history.meta_data or {}),
-                                "processing_method": processing_method,
-                                "original_filename": original_filename,
-                            }
+                            if intake_history:
+                                intake_history.status = DocumentIntakeStatus.FAILED
+                                intake_history.error_message = (
+                                    result.error_message or "AI extraction failed"
+                                )
+                                intake_history.meta_data = {
+                                    **(intake_history.meta_data or {}),
+                                    "processing_method": processing_method,
+                                    "original_filename": original_filename,
+                                    "error_type": "extraction_error",
+                                }
                         return result
 
             # Run the async processing in the event loop
@@ -782,6 +822,12 @@ def process_case_intake_file(
                         if intake_history:
                             intake_history.status = DocumentIntakeStatus.FAILED
                             intake_history.error_message = error_msg
+                            intake_history.meta_data = {
+                                **(intake_history.meta_data or {}),
+                                "processing_method": processing_method,
+                                "original_filename": original_filename,
+                                "error_type": "processing_error",
+                            }
 
             loop.run_until_complete(update_failure_status(str(process_error)))
             raise  # Re-raise the original exception

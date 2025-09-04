@@ -7,9 +7,11 @@ from fastapi import Depends, HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
+from apps.case.constants.messages import PROCESSING_STARTED
 from apps.case.types.common_types import CaseProcessingMethod
 from constants.config import ALLOWED_ATTACHMENT_EXTENSIONS
 from core.db import db_session
+from core.utils import logger
 from core.utils.celery_worker import process_case_intake_file
 from core.utils.schema import SuccessResponse
 
@@ -69,12 +71,12 @@ class CaseIntakeService:
                     file_path = storage_dir / temp_filename
 
                     # Save file locally
-                    print(f"Saving file to: {str(file_path)}")
+                    logger.info(f"Saving file to: {str(file_path)}")
                     with open(file_path, "wb") as f:
                         f.write(content)
                     await file.seek(0)  # Reset file pointer for potential reuse
 
-                    print(f"File saved successfully at: {str(file_path)}")
+                    logger.info(f"File saved successfully at: {str(file_path)}")
 
                     # Create celery task for processing
                     task = process_case_intake_file.apply_async(
@@ -86,10 +88,10 @@ class CaseIntakeService:
                             "client_id": client_id,
                         }
                     )
-                    print(f"Created task with ID: {task.id}")
+                    logger.info(f"Created task with ID: {task.id}")
 
                 except Exception as e:
-                    print(f"Error processing file {file.filename}: {str(e)}")
+                    logger.error(f"Error processing file {file.filename}: {str(e)}")
                     # Clean up on error
                     if file_path.exists():
                         file_path.unlink()
@@ -98,7 +100,7 @@ class CaseIntakeService:
                         detail=f"Failed to process file {file.filename}: {str(e)}",
                     )
 
-            return SuccessResponse(message=f"Processing started for {len(files)} files")
+            return SuccessResponse(message=PROCESSING_STARTED)
 
         except Exception as e:
             # Clean up any saved files on error
