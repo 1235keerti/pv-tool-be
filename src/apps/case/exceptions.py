@@ -54,3 +54,21 @@ class DuplicateCaseNumberError(BadRequestError):
     """Exception raised when trying to create a case with a duplicate case number."""
 
     message = messages.DUPLICATE_CASE_NUMBER
+
+
+class LookupValueNotFoundException(NotFoundError):
+    """Exception raised when a lookup value is not found."""
+
+    message = messages.LOOKUP_VALUE_NOT_FOUND
+
+
+class InvalidULIDFormatError(BadRequestError):
+    """Exception raised when a ULID format is invalid."""
+
+    message = messages.INVALID_ULID_FORMAT
+
+
+class InvalidDateFilterException(BadRequestError):
+    """Exception raised when a date filter is invalid."""
+
+    message = messages.INVALID_DATE_FILTER

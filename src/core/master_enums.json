@@ -60,5 +60,30 @@
   "MeddraSoctype": {
     "Y": "Y",
     "N": "N"
+  },
+  "case":{
+    "ReporterType": {
+      "REPORTER": "REPORTER",
+      "INVESIGATOR": "INVESIGATOR",
+      "AUTHOR": "AUTHOR",
+      "PATIENT": "PATIENT"
+    },
+    "HealthCareProfessionalType": {
+      "PHARMACIST": "PHARMACIST",
+      "DENTIST": "DENTIST",
+      "NURSE": "NURSE",
+      "PHYSICIAN": "PHYSICIAN",
+      "PHYSICIAN_GENERAL_PRACTICE": "PHYSICIAN(GENERAL PRACTICE)"
+    },
+    "CaseStatus": {
+      "OPEN": "Open",
+      "CLOSED": "Closed",
+      "ARCHIVED": "Archived"
+    },
+    "CaseProcessingMethod": {
+      "AUTOMATIC": "AUTOMATIC",
+      "MANUAL": "MANUAL"
+    }
   }
+
 }

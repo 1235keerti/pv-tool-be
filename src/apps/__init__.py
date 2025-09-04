@@ -11,27 +11,46 @@ from apps.ai_extraction.models import (
 )
 from apps.case.models import (
     Case,
+    CaseClinicalStudyModel,
+    CaseLiteratureModel,
     CaseNumberComponent,
     CaseNumberConfiguration,
+    CaseNumbersModel,
+    CaseReportInformationModel,
     CaseSequenceTracker,
+    CaseStudyRegistrationModel,
+    LaboratoryModel,
+    LinkReportModel,
+    ReportDuplicateModel,
+    ReportSourceModel,
+    SenderCommentsModel,
+    SenderDiagnosisModel,
 )
+from apps.case.models.reporter_info import ReporterInfoModel
+from apps.clients.models.clients import Clients
+from apps.company_product.models import (
+    ActiveSubstance,
+    CompanyProduct,
+    CompanyProductActiveSubstanceLink,
+)
+from apps.document_intake.models.document_intake import DocumentIntakeHistory
 from apps.mail_box_config.models import (
     MicrosoftCredentialsConfig,
     MicrosoftMailBoxConfig,
 )
 from apps.master_modules.models import LookupModel, LookupValuesModel
-from apps.tenant.models import Tenant, TenantUsers
-from apps.users.models.user import Users
-from apps.document_intake.models.document_intake import DocumentIntakeHistory
-from core.db import Base
-
-from apps.roles.models.roles import Roles
+from apps.meddra.model import MeddraTermModel
+from apps.media.models.media import Media
 from apps.modules.models.modules import Modules
 from apps.permissions.models.permissions import Permissions
-from apps.clients.models.clients import Clients
-from apps.media.models.media import Media
-from apps.system_audit_trial.models.system_audit_trial import AuditSession, AuditFieldChange
-from apps.company_product.models import CompanyProduct, CompanyProductActiveSubstanceLink, ActiveSubstance
+from apps.roles.models.roles import Roles
+from apps.system_audit_trial.models.system_audit_trial import (
+    AuditFieldChange,
+    AuditSession,
+)
+from apps.tenant.models import Tenant, TenantUsers
+from apps.users.models.user import Users
+from core.db import Base
 
 __all__ = [
     "Base",
@@ -63,7 +82,20 @@ __all__ = [
     "CaseSequenceTracker",
     "AuditSession",
     "AuditFieldChange",
+    "LinkReportModel",
+    "CaseNumbersModel",
+    "SenderDiagnosisModel",
+    "SenderCommentsModel",
+    "ReportSourceModel",
+    "ReportDuplicateModel",
+    "CaseReportInformationModel",
+    "MeddraTermModel",
     "CompanyProduct",
     "ActiveSubstance",
     "CompanyProductActiveSubstanceLink",
+    "ReporterInfoModel",
+    "CaseClinicalStudyModel",
+    "CaseStudyRegistrationModel",
+    "CaseLiteratureModel",
+    "LaboratoryModel",
 ]
