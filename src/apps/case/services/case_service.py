@@ -1098,7 +1098,6 @@ class CaseService:
                 "health_care_professional_checkbox"
             ),
             case_number=case_number,
-            config_id=config.id,
             meta_data=extraction_data,  # Store full extraction data in meta_data
         )
 

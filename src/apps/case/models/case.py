@@ -36,9 +36,6 @@ class CaseNumberConfiguration(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
     sequence_trackers: Mapped[List["CaseSequenceTracker"]] = relationship(
         "CaseSequenceTracker", back_populates="config", cascade="all, delete-orphan"
     )
-    cases: Mapped[List["Case"]] = relationship(
-        "Case", back_populates="config", cascade="all, delete-orphan"
-    )
     client: Mapped["Clients"] = relationship(
         "Clients", back_populates="case_number_configurations"
     )
@@ -144,18 +141,12 @@ class Case(Base, ULIDPrimaryKeyMixin, TimeStampMixin):
         ForeignKey("lookup_values_model.id", name="fk_cases_case_classification")
     )
     case_number: Mapped[str] = mapped_column(String(255))
-    config_id: Mapped[str | None] = mapped_column(
-        ForeignKey("case_number_configurations.id")
-    )
     previously_reported: Mapped[str | None] = mapped_column(
         ForeignKey("lookup_values_model.id", name="fk_cases_previously_reported")
     )
     meta_data: Mapped[dict | None] = mapped_column(JSON)
 
     # Relationships
-    config: Mapped["CaseNumberConfiguration"] = relationship(
-        "CaseNumberConfiguration", back_populates="cases"
-    )
     client: Mapped["Clients"] = relationship("Clients", back_populates="cases")
     previously_reported_lookup: Mapped["LookupValuesModel"] = relationship(
         "LookupValuesModel", foreign_keys=[previously_reported], lazy="joined"

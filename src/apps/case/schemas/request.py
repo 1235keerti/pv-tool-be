@@ -5,6 +5,7 @@ from fastapi import UploadFile
 from pydantic import Field, field_validator
 from ulid import ULID
 
+from apps.case.constants.messages import MAX_PROMPT_LENGTH, MAX_SEPARATOR_LENGTH
 from apps.case.exceptions import (
     DuplicateOrderingError,
     InvalidDateFilterException,
@@ -23,7 +24,6 @@ from apps.document_intake.models.document_intake import (
     DocumentIntakeStatus,
 )
 from apps.master_modules.exception import InvalidRequestException
-from constants import messages
 from core.types import DocumentType
 from core.utils.schema import CamelCaseModel
 
@@ -70,13 +70,8 @@ class CaseNumberComponentCreate(CamelCaseModel):
         component_type = info.data.get("component_type")
         if component_type == ComponentType.PROMPT and not prompt.strip():
             raise ValueError("Prompt is required for PROMPT type components")
-        if (
-            component_type == ComponentType.PROMPT
-            and len(prompt) > messages.MAX_PROMPT_LENGTH
-        ):
-            raise ValueError(
-                f"Prompt must be less than {messages.MAX_PROMPT_LENGTH} characters"
-            )
+        if component_type == ComponentType.PROMPT and len(prompt) > MAX_PROMPT_LENGTH:
+            raise ValueError(f"Prompt must be less than {MAX_PROMPT_LENGTH} characters")
         return prompt.strip() if prompt else ""
 
 
@@ -98,9 +93,9 @@ class CaseNumberConfigurationCreate(CamelCaseModel):
         components = info.data.get("components", [])
         if len(components) > 1 and not separator.strip():
             raise ValueError("Separator is required when there are multiple components")
-        if separator and len(separator) > messages.MAX_SEPARATOR_LENGTH:
+        if separator and len(separator) > MAX_SEPARATOR_LENGTH:
             raise ValueError(
-                f"Separator must be at most {messages.MAX_SEPARATOR_LENGTH} characters"
+                f"Separator must be at most {MAX_SEPARATOR_LENGTH} characters"
             )
         return separator.strip() if separator else ""
 
