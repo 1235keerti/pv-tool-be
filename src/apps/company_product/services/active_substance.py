@@ -174,9 +174,10 @@ class ActiveSubstanceService:
         strength_unit_value = strength_unit.name
 
         # Check for duplicates
-        await self._check_duplicate_active_substance(
-            ingredient_name, term_id, strength_value
-        )
+        # # Commented by kamyab for fix bug fix related to duplicate value
+        # await self._check_duplicate_active_substance(
+        #     ingredient_name, term_id, strength_value
+        # )
 
         # Generate slug
         slug = await self._generate_active_substance_unique_slug(
@@ -386,14 +387,15 @@ class ActiveSubstanceService:
             strength_unit_value = strength_unit.name
 
         # Check for duplicates if any of the unique fields are being updated
-        if any([ingredient_name, term_id, strength_value]):
-            new_ingredient_name = ingredient_name or active_substance.ingredient_name
-            new_term_id = term_id or active_substance.term_id
-            new_strength_value = strength_value or active_substance.strength_value
+        # Commented by kamyab for fix bug fix related to duplicate value
+        # if any([ingredient_name, term_id, strength_value]):
+        # new_ingredient_name = ingredient_name or active_substance.ingredient_name
+        # new_term_id = term_id or active_substance.term_id
+        # new_strength_value = strength_value or active_substance.strength_value
 
-            await self._check_duplicate_active_substance(
-                new_ingredient_name, new_term_id, new_strength_value
-            )
+        # await self._check_duplicate_active_substance(
+        #     new_ingredient_name, new_term_id, new_strength_value
+        # )
 
         # Update fields
         if ingredient_name is not None:
