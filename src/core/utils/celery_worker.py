@@ -261,10 +261,6 @@ def process_email_content(
 
                             # Get file content from S3
                             s3_content = download_file_from_s3(s3_key)
-                            if not s3_content:
-                                raise ValueError(
-                                    f"Failed to download file {attachment_data['file_name']} from S3"
-                                )
 
                             # Create UploadFile from S3 content
                             upload_file = UploadFile(
