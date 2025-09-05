@@ -5,11 +5,12 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
-from ulid import ULID
 
 from apps.case.constants.messages import PROCESSING_STARTED
+from apps.case.exceptions import FileUploadError
 from apps.case.types.common_types import CaseProcessingMethod
 from constants.config import ALLOWED_ATTACHMENT_EXTENSIONS
+from core.common_helpers import upload_file_to_s3
 from core.db import db_session
 from core.utils import logger
 from core.utils.celery_worker import process_case_intake_file
@@ -52,63 +53,26 @@ class CaseIntakeService:
                     detail=f"File {file.filename} is not a PDF file. Only PDF files are allowed.",
                 )
 
-        # Generate unique filename and save files
-        storage_dir = Path("/tmp/document_intake")
-        storage_dir.mkdir(parents=True, exist_ok=True)
-
-        try:
             # Process each file
-            for file in files:
-                try:
-                    # Read file content
-                    content = await file.read()
+        for file in files:
+            try:
+                # Upload file to S3 and get the key for media table
+                s3_key = upload_file_to_s3(client_id, file)
+                logger.info(f"File uploaded to S3 with key: {s3_key}")
 
-                    # Generate unique filename
-                    unique_id = str(ULID())
-                    original_filename = file.filename
-                    ext = Path(original_filename).suffix
-                    temp_filename = f"{unique_id}{ext}"
-                    file_path = storage_dir / temp_filename
+                # Create celery task for processing
+                task = process_case_intake_file.apply_async(
+                    kwargs={
+                        "s3_key": str(s3_key),  # Pass S3 key for media table
+                        "original_filename": file.filename,
+                        "processing_method": processing_method,
+                        "user_email": user_email,
+                        "client_id": client_id,
+                    }
+                )
+                logger.info(f"Created task with ID: {task.id}")
 
-                    # Save file locally
-                    logger.info(f"Saving file to: {str(file_path)}")
-                    with open(file_path, "wb") as f:
-                        f.write(content)
-                    await file.seek(0)  # Reset file pointer for potential reuse
+            except Exception as e:
+                raise FileUploadError(f"Error uploading file to S3: {e}")
 
-                    logger.info(f"File saved successfully at: {str(file_path)}")
-
-                    # Create celery task for processing
-                    task = process_case_intake_file.apply_async(
-                        kwargs={
-                            "file_path": str(file_path),
-                            "original_filename": original_filename,
-                            "processing_method": processing_method,
-                            "user_email": user_email,
-                            "client_id": client_id,
-                        }
-                    )
-                    logger.info(f"Created task with ID: {task.id}")
-
-                except Exception as e:
-                    logger.error(f"Error processing file {file.filename}: {str(e)}")
-                    # Clean up on error
-                    if file_path.exists():
-                        file_path.unlink()
-                    raise HTTPException(
-                        status_code=500,
-                        detail=f"Failed to process file {file.filename}: {str(e)}",
-                    )
-
-            return SuccessResponse(message=PROCESSING_STARTED)
-
-        except Exception as e:
-            # Clean up any saved files on error
-            for temp_file in storage_dir.glob("*"):
-                try:
-                    temp_file.unlink()
-                except Exception:
-                    pass
-            raise HTTPException(
-                status_code=500, detail=f"Failed to process files: {str(e)}"
-            )
+        return SuccessResponse(message=PROCESSING_STARTED)

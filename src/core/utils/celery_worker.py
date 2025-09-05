@@ -1,6 +1,7 @@
 import asyncio
 import traceback
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from typing import Optional
 
@@ -28,9 +29,11 @@ from config import settings
 from constants.messages import NO_ATTACHMENT_FOUND_IN_EMAIL
 from core.common_helpers import (
     capture_exception,
+    download_file_from_s3,
     fetch_mail_box_config,
     fetch_outlook_settings,
     update_last_execution_date,
+    upload_file_to_s3,
 )
 from core.db import async_session, redis
 from core.exceptions import CustomException
@@ -194,272 +197,185 @@ def process_email_content(
                 f"[EMAIL PROCESSING] Processing attachment: {attachment_data['file_name']}"
             )
 
-            # Generate unique filename
-            unique_id = str(ULID())
-            file_name = f"{unique_id}.pdf"
-
-            # Create directory for storing files if it doesn't exist
-            storage_dir = Path("/tmp/document_intake")
-            storage_dir.mkdir(parents=True, exist_ok=True)
-
-            # Save file locally
-            file_path = storage_dir / file_name
-            try:
-                # Get file content from attachment_data
-                file_content = attachment_data.get("file_content")
-                if not file_content:
-                    raise ValueError("No file content provided in attachment_data")
-
-                # Save the file content
-                print(f"[EMAIL PROCESSING] Saving file to: {file_path}")
-                with open(file_path, "wb") as f:
-                    f.write(file_content)
-
-                print(f"[EMAIL PROCESSING] File saved successfully at: {file_path}")
-
-                # Create media entry with file content
-                media_entry = loop.run_until_complete(
-                    create_media_entry(
-                        file_name=file_name,
-                        file_path=str(file_path),
-                        file_type=MediaType.DOCUMENT,
-                    )
-                )
-                print(
-                    f"[EMAIL PROCESSING] Created media entry with ID: {media_entry.id}"
-                )
-
-                # Create document intake entry with media reference
+            # Get file content from attachment_data
+            file_content = attachment_data.get("file_content")
+            if not file_content:
+                # Update intake history with failed status if no attachment
                 request_id, intake_id = loop.run_until_complete(
                     create_document_intake_entry(
-                        email_body=email_body, media_id=media_entry.id
+                        email_body=email_body,
+                        status=DocumentIntakeStatus.FAILED,
+                        error_message=NO_ATTACHMENT_FOUND_IN_EMAIL,
                     )
                 )
-                print(
-                    f"[REQUEST: {request_id}] Created document intake entry with ID: {intake_id}"
+                return {
+                    "request_id": request_id,
+                    "intake_id": intake_id,
+                    "status": "failed",
+                    "error": "No file content provided in attachment_data",
+                    "timestamp": datetime.now(UTC).isoformat(),
+                }
+
+            # Upload file to S3
+            s3_key = upload_file_to_s3(
+                client_id=client_id,
+                file=UploadFile(
+                    filename=attachment_data["file_name"], file=BytesIO(file_content)
+                ),
+            )
+            print(f"[EMAIL PROCESSING] File uploaded to S3 with key: {s3_key}")
+
+            # Create media entry with S3 key
+            media_entry = loop.run_until_complete(
+                create_media_entry(
+                    file_name=attachment_data["file_name"],
+                    file_path=s3_key,  # Store S3 key in media table
+                    file_type=MediaType.DOCUMENT,
                 )
+            )
+            print(f"[EMAIL PROCESSING] Created media entry with ID: {media_entry.id}")
 
-                # Process the document for extraction
-                async def process_doc():
-                    """Process the document for extraction"""
-                    async with async_session() as session:
-                        async with session.begin():
-                            # Initialize services
-                            doc_service = DocumentIntakeService(session=session)
-                            audit_logger = AuditLogger(session=session)
+            # Create document intake entry with media reference
+            request_id, intake_id = loop.run_until_complete(
+                create_document_intake_entry(
+                    email_body=email_body, media_id=media_entry.id
+                )
+            )
+            print(
+                f"[REQUEST: {request_id}] Created document intake entry with ID: {intake_id}"
+            )
 
-                            try:
-                                print(
-                                    f"[REQUEST: {request_id}] Starting document processing"
-                                )
-                                # Create UploadFile object from the saved file
-                                upload_file = UploadFile(
-                                    filename=attachment_data["file_name"],
-                                    file=open(file_path, "rb"),
-                                    size=file_path.stat().st_size,
-                                )
+            # Process the document for extraction
+            async def process_doc():
+                """Process the document for extraction"""
+                async with async_session() as session:
+                    async with session.begin():
+                        # Initialize services
+                        doc_service = DocumentIntakeService(session=session)
+                        audit_logger = AuditLogger(session=session)
 
-                                # Process document with CIOMS as default doc type
-                                result = await doc_service.process_document(
-                                    file=upload_file,
-                                    doc_type="CIOMS",  # Taking static doc type for now, will be changed to dynamic doc type given by AI in future
-                                    request_id=request_id,
-                                    audit_logger=audit_logger,
-                                    do_intake_entry=False,
-                                    intake_id=intake_id,
-                                )
+                        try:
+                            print(
+                                f"[REQUEST: {request_id}] Starting document processing"
+                            )
 
-                                # Log the extraction output
-                                print(
-                                    f"\n[REQUEST: {request_id}] Document Extraction Results:"
-                                )
-                                print("=" * 50)
-                                print(f"Request ID: {result.request_id}")
-                                print(f"Status: {result.status}")
-                                if result.data:
-                                    print("Extracted Data:")
-                                    print(result.data)
-                                if result.error_message:
-                                    print(f"Error: {result.error_message}")
-                                print("=" * 50)
-                                print(
-                                    f"[REQUEST: {request_id}] Document processing completed"
-                                )
+                            # Get file content from S3
+                            s3_content = download_file_from_s3(s3_key)
 
-                                # Create case entry if extraction was successful and client_id is provided
-                                case_id = None
-                                if (
-                                    result.status == "success"
-                                    and result.data
-                                    and client_id
-                                ):
-                                    try:
-                                        # Create case using the class method
-                                        case = await CaseService.create_case_from_extraction(
+                            # Create UploadFile from S3 content
+                            upload_file = UploadFile(
+                                filename=attachment_data["file_name"],
+                                file=BytesIO(s3_content),
+                            )
+
+                            # Process document with CIOMS as default doc type
+                            result = await doc_service.process_document(
+                                file=upload_file,
+                                doc_type="CIOMS",  # Taking static doc type for now, will be changed to dynamic doc type given by AI in future
+                                request_id=request_id,
+                                audit_logger=audit_logger,
+                                do_intake_entry=False,
+                                intake_id=intake_id,
+                            )
+
+                            # Log the extraction output
+                            print(
+                                f"\n[REQUEST: {request_id}] Document Extraction Results:"
+                            )
+                            print("=" * 50)
+                            print(f"Request ID: {result.request_id}")
+                            print(f"Status: {result.status}")
+                            if result.data:
+                                print("Extracted Data:")
+                                print(result.data)
+                            if result.error_message:
+                                print(f"Error: {result.error_message}")
+                            print("=" * 50)
+                            print(
+                                f"[REQUEST: {request_id}] Document processing completed"
+                            )
+
+                            # Create case entry if extraction was successful and client_id is provided
+                            case_id = None
+                            if result.status == "success" and result.data and client_id:
+                                try:
+                                    # Create case using the class method
+                                    case = (
+                                        await CaseService.create_case_from_extraction(
                                             session=session,
                                             extraction_data=result.data,
                                             client_id=client_id,
                                             request_id=request_id,
                                             mail_date=mail_date,
                                         )
-
-                                        # Add case to session and flush
-                                        session.add(case)
-                                        await session.flush()
-                                        case_id = case.id
-
-                                        print(
-                                            f"[REQUEST: {request_id}] Created case entry with ID: {case_id}"
-                                        )
-                                    except NoActiveConfigurationError as e:
-                                        print(
-                                            f"[REQUEST: {request_id}] Could not create case: {str(e)}"
-                                        )
-                                    except Exception as case_error:
-                                        print(
-                                            f"[REQUEST: {request_id}] Error creating case: {str(case_error)}"
-                                        )
-                                        print(str(traceback.format_exc()))
-
-                                return result, case_id
-
-                            except Exception as file_error:
-                                print(
-                                    f"[REQUEST: {request_id}] Error processing file: {str(file_error)}"
-                                )
-                                print(
-                                    f"[REQUEST: {request_id}] File path attempted: {file_path}"
-                                )
-                                print(str(traceback.format_exc()))
-                                raise
-                            finally:
-                                # Clean up the temporary file
-                                try:
-                                    if file_path.exists():
-                                        file_path.unlink()
-                                        print(
-                                            f"[REQUEST: {request_id}] Cleaned up temporary file: {file_path}"
-                                        )
-                                except Exception as cleanup_error:
-                                    print(
-                                        f"[REQUEST: {request_id}] Error cleaning up temporary file: {cleanup_error}"
                                     )
 
-                # Run document processing
-                extraction_result, case_id = loop.run_until_complete(process_doc())
+                                    # Add case to session and flush
+                                    session.add(case)
+                                    await session.flush()
+                                    case_id = case.id
 
-                return {
-                    "request_id": request_id,
-                    "intake_id": intake_id,
-                    "media_id": media_entry.id,
-                    "case_id": case_id,
-                    "status": "success",
-                    "extraction_status": extraction_result.status,
-                    "extraction_data": extraction_result.data,
-                    "timestamp": datetime.now(UTC).isoformat(),
-                }
+                                    print(
+                                        f"[REQUEST: {request_id}] Created case entry with ID: {case_id}"
+                                    )
+                                except NoActiveConfigurationError as e:
+                                    print(
+                                        f"[REQUEST: {request_id}] Could not create case: {str(e)}"
+                                    )
+                                except Exception as case_error:
+                                    print(
+                                        f"[REQUEST: {request_id}] Error creating case: {str(case_error)}"
+                                    )
+                                    print(str(traceback.format_exc()))
 
-            except Exception as e:
-                print(f"[EMAIL PROCESSING] Error in media/intake creation: {str(e)}")
-                print(str(traceback.format_exc()))
+                            return result, case_id
 
-                # Clean up the temporary file if it exists
-                try:
-                    if file_path.exists():
-                        file_path.unlink()
-                        print(
-                            f"[EMAIL PROCESSING] Cleaned up temporary file after error: {file_path}"
-                        )
-                except Exception as cleanup_error:
-                    print(
-                        f"[EMAIL PROCESSING] Error cleaning up temporary file: {cleanup_error}"
-                    )
+                        except Exception as file_error:
+                            print(
+                                f"[REQUEST: {request_id}] Error processing file: {str(file_error)}"
+                            )
+                            print(str(traceback.format_exc()))
+                            raise
+                        finally:
+                            if "upload_file" in locals():
+                                await upload_file.close()
+                                upload_file.file.close()
 
-                # Create document intake entry with failed status
-                try:
-                    request_id, intake_id = loop.run_until_complete(
-                        create_document_intake_entry(
-                            email_body=email_body,
-                            media_id=None,
-                            status=DocumentIntakeStatus.FAILED,
-                            error_message=str(e),
-                        )
-                    )
-                    print(
-                        f"[REQUEST: {request_id}] Created failed intake entry with ID: {intake_id}"
-                    )
-                except Exception as inner_e:
-                    print(
-                        f"[EMAIL PROCESSING] Error creating failed intake entry: {str(inner_e)}"
-                    )
+            # Run document processing
+            extraction_result, case_id = loop.run_until_complete(process_doc())
 
-                return {
-                    "status": "error",
-                    "error": str(e),
-                    "intake_id": intake_id if "intake_id" in locals() else None,
-                    "timestamp": datetime.now(UTC).isoformat(),
-                }
+            return {
+                "request_id": request_id,
+                "intake_id": intake_id,
+                "media_id": media_entry.id,
+                "case_id": case_id,
+                "status": "success",
+                "extraction_status": extraction_result.status,
+                "extraction_data": extraction_result.data,
+                "timestamp": datetime.now(UTC).isoformat(),
+            }
 
         else:
-            # Create document intake entry without media reference
-            print("[EMAIL PROCESSING] Processing email without attachment")
-            try:
-                request_id, intake_id = loop.run_until_complete(
-                    create_document_intake_entry(
-                        email_body=email_body,
-                        media_id=None,
-                        status=DocumentIntakeStatus.FAILED,
-                        error_message=NO_ATTACHMENT_FOUND_IN_EMAIL,
-                    )
+            # Create document intake entry with failed status if no attachment
+            request_id, intake_id = loop.run_until_complete(
+                create_document_intake_entry(
+                    email_body=email_body,
+                    status=DocumentIntakeStatus.FAILED,
+                    error_message="No PDF attachment found in the email",
                 )
-                print(
-                    f"[REQUEST: {request_id}] Created intake entry without attachment, ID: {intake_id}"
-                )
-
-                return {
-                    "request_id": request_id,
-                    "intake_id": intake_id,
-                    "media_id": None,
-                    "status": "success",
-                    "timestamp": datetime.now(UTC).isoformat(),
-                }
-            except Exception as e:
-                print(f"[EMAIL PROCESSING] Error in intake creation: {str(e)}")
-                print(str(traceback.format_exc()))
-
-                # Create document intake entry with failed status
-                try:
-                    request_id, intake_id = loop.run_until_complete(
-                        create_document_intake_entry(
-                            email_body=email_body,
-                            media_id=None,
-                            status=DocumentIntakeStatus.FAILED,
-                            error_message=str(e),
-                        )
-                    )
-                    print(
-                        f"[REQUEST: {request_id}] Created failed intake entry with ID: {intake_id}"
-                    )
-                except Exception as inner_e:
-                    print(
-                        f"[EMAIL PROCESSING] Error creating failed intake entry: {str(inner_e)}"
-                    )
-
-                return {
-                    "status": "error",
-                    "error": str(e),
-                    "intake_id": intake_id if "intake_id" in locals() else None,
-                    "timestamp": datetime.now(UTC).isoformat(),
-                }
+            )
+            return {
+                "request_id": request_id,
+                "intake_id": intake_id,
+                "status": "failed",
+                "error": "No attachment data provided",
+                "timestamp": datetime.now(UTC).isoformat(),
+            }
 
     except Exception as e:
-        print(f"[EMAIL PROCESSING] Error processing email content: {str(e)}")
+        print(f"Error processing email content: {str(e)}")
         print(str(traceback.format_exc()))
-        return {
-            "status": "error",
-            "error": str(e),
-            "timestamp": datetime.now(UTC).isoformat(),
-        }
+        raise
 
 
 @celery_app.task(bind=True, ignore_result=True)
@@ -672,7 +588,7 @@ def pooling_mail_box(
 )
 def process_case_intake_file(
     self,
-    file_path: str,
+    s3_key: str,  # S3 key for media table
     original_filename: str,
     processing_method: CaseProcessingMethod,
     user_email: str,
@@ -682,17 +598,17 @@ def process_case_intake_file(
     print(f"Starting to process file: {original_filename}")
     print(f"Task ID: {self.request.id}")
     print(f"Processing method: {processing_method}")
-    print(f"File path: {file_path}")
+    print(f"S3 key: {s3_key}")
 
     try:
         loop = get_or_create_event_loop()
         print("Created event loop")
 
-        # 1. Create media entry
+        # 1. Create media entry with S3 key
         media_entry = loop.run_until_complete(
             create_media_entry(
                 file_name=original_filename,
-                file_path=file_path,
+                file_path=s3_key,  # Store S3 key in media table
                 file_type=MediaType.DOCUMENT,
             )
         )
@@ -711,100 +627,113 @@ def process_case_intake_file(
         print(f"Created intake entry with ID: {intake_id}")
 
         try:
-            # 3. Process document using AI
+            # 3. Process document using AI using the file from S3
             async def process_doc():
-                """
-                Process document using AI
-                """
+                """Process document using AI using the file from S3"""
                 async with async_session() as session:
                     async with session.begin():
                         doc_service = DocumentIntakeService(session=session)
                         audit_logger = AuditLogger(session=session)
 
-                        # Create UploadFile object from the saved file
+                        # Get file content from S3
+                        file_content = download_file_from_s3(s3_key)
+                        if not file_content:
+                            raise ValueError(
+                                f"Failed to download file {original_filename} from S3"
+                            )
+
+                        # Create UploadFile from bytes
+                        file_bytes = BytesIO(file_content)
                         upload_file = UploadFile(
-                            filename=original_filename,
-                            file=open(file_path, "rb"),
-                            size=Path(file_path).stat().st_size,
+                            filename=original_filename, file=file_bytes
                         )
 
-                        # Process document
-                        result = await doc_service.process_document(
-                            file=upload_file,
-                            doc_type=DocumentType.CIOMS,  # Use CIOMS type for PDF files
-                            request_id=request_id,
-                            audit_logger=audit_logger,
-                            do_intake_entry=False,
-                            intake_id=intake_id,
-                        )
+                        try:
+                            # Process document
+                            result = await doc_service.process_document(
+                                file=upload_file,
+                                doc_type=DocumentType.CIOMS,  # Use CIOMS type for PDF files
+                                request_id=request_id,
+                                audit_logger=audit_logger,
+                                do_intake_entry=False,
+                                intake_id=intake_id,
+                            )
 
-                        # 4. Create case from extraction if successful
-                        if result.status == "success" and result.data:
-                            try:
-                                # Use current datetime for manual case creation
-                                # Remove timezone info to match database expectations
-                                current_time = datetime.now(UTC).replace(tzinfo=None)
-                                case = await CaseService.create_case_from_extraction(
-                                    session=session,
-                                    extraction_data=result.data,
-                                    request_id=request_id,
-                                    client_id=client_id,
-                                    mail_date=current_time,  # Pass timezone-naive datetime
-                                )
-                                session.add(case)
-                                print(
-                                    f"Created case with current datetime: {current_time}"
-                                )
-
-                                # Update intake history status to COMPLETED only after successful case creation
-                                intake_history = await session.get(
-                                    DocumentIntakeHistory, intake_id
-                                )
-                                if intake_history:
-                                    intake_history.status = (
-                                        DocumentIntakeStatus.COMPLETED
+                            # 4. Create case from extraction if successful
+                            if result.status == "success" and result.data:
+                                try:
+                                    # Use current datetime for manual case creation
+                                    # Remove timezone info to match database expectations
+                                    current_time = datetime.now(UTC).replace(
+                                        tzinfo=None
                                     )
-                                    intake_history.meta_data = {
-                                        **(intake_history.meta_data or {}),
-                                        "processing_method": processing_method,
-                                        "original_filename": original_filename,
-                                        "case_id": case.id,  # Store the created case ID
-                                    }
+                                    case = await CaseService.create_case_from_extraction(
+                                        session=session,
+                                        extraction_data=result.data,
+                                        request_id=request_id,
+                                        client_id=client_id,
+                                        mail_date=current_time,  # Pass timezone-naive datetime
+                                    )
+                                    session.add(case)
+                                    print(
+                                        f"Created case with current datetime: {current_time}"
+                                    )
 
-                            except Exception as case_error:
-                                # Update intake history status for case creation failure
+                                    # Update intake history status to COMPLETED only after successful case creation
+                                    intake_history = await session.get(
+                                        DocumentIntakeHistory, intake_id
+                                    )
+                                    if intake_history:
+                                        intake_history.status = (
+                                            DocumentIntakeStatus.COMPLETED
+                                        )
+                                        intake_history.meta_data = {
+                                            **(intake_history.meta_data or {}),
+                                            "processing_method": processing_method,
+                                            "original_filename": original_filename,
+                                            "case_id": case.id,  # Store the created case ID
+                                        }
+
+                                except Exception as case_error:
+                                    # Update intake history status for case creation failure
+                                    intake_history = await session.get(
+                                        DocumentIntakeHistory, intake_id
+                                    )
+                                    if intake_history:
+                                        intake_history.status = (
+                                            DocumentIntakeStatus.FAILED
+                                        )
+                                        intake_history.error_message = (
+                                            f"Case creation failed: {str(case_error)}"
+                                        )
+                                        intake_history.meta_data = {
+                                            **(intake_history.meta_data or {}),
+                                            "processing_method": processing_method,
+                                            "original_filename": original_filename,
+                                            "error_type": "case_creation_error",
+                                        }
+                                    raise case_error
+                            else:
+                                # AI extraction failed
                                 intake_history = await session.get(
                                     DocumentIntakeHistory, intake_id
                                 )
                                 if intake_history:
                                     intake_history.status = DocumentIntakeStatus.FAILED
                                     intake_history.error_message = (
-                                        f"Case creation failed: {str(case_error)}"
+                                        result.error_message or "AI extraction failed"
                                     )
                                     intake_history.meta_data = {
                                         **(intake_history.meta_data or {}),
                                         "processing_method": processing_method,
                                         "original_filename": original_filename,
-                                        "error_type": "case_creation_error",
+                                        "error_type": "extraction_error",
                                     }
-                                raise case_error
-                        else:
-                            # AI extraction failed
-                            intake_history = await session.get(
-                                DocumentIntakeHistory, intake_id
-                            )
-                            if intake_history:
-                                intake_history.status = DocumentIntakeStatus.FAILED
-                                intake_history.error_message = (
-                                    result.error_message or "AI extraction failed"
-                                )
-                                intake_history.meta_data = {
-                                    **(intake_history.meta_data or {}),
-                                    "processing_method": processing_method,
-                                    "original_filename": original_filename,
-                                    "error_type": "extraction_error",
-                                }
-                        return result
+                            return result
+                        finally:
+                            # Clean up resources
+                            await upload_file.close()
+                            upload_file.file.close()
 
             # Run the async processing in the event loop
             result = loop.run_until_complete(process_doc())
@@ -837,14 +766,6 @@ def process_case_intake_file(
         print(str(traceback.format_exc()))
         # Retry the task up to 3 times
         self.retry(exc=task_error, countdown=60)  # Retry after 1 minute
-    finally:
-        # Clean up the temporary file
-        try:
-            if Path(file_path).exists():
-                Path(file_path).unlink()
-                print(f"Cleaned up temporary file: {file_path}")
-        except Exception as cleanup_error:
-            print(f"Error cleaning up temporary file: {cleanup_error}")
 
 
 @celery_app.task
