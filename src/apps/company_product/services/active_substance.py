@@ -381,6 +381,34 @@ class ActiveSubstanceService:
         if not active_substance:
             raise ActiveSubstanceNotFoundError()
 
+        # Get current values for comparison
+        current_data = {
+            "ingredient_name": active_substance.ingredient_name,
+            "term_id": active_substance.term_id,
+            "term_version_date_number": active_substance.term_version_date_number,
+            "strength_value": active_substance.strength_value,
+            "strength_unit_id": active_substance.strength_unit_id,
+            "client_id": active_substance.client_id,
+        }
+
+        incoming_data = {
+            "ingredient_name": ingredient_name or current_data["ingredient_name"],
+            "term_id": term_id or current_data["term_id"],
+            "term_version_date_number": term_version_date_number
+            or current_data["term_version_date_number"],
+            "strength_value": strength_value or current_data["strength_value"],
+            "strength_unit_id": strength_unit_id or current_data["strength_unit_id"],
+            "client_id": client_id or current_data["client_id"],
+        }
+
+        # If nothing changed, skip DB update but log audit info
+        if current_data == incoming_data:
+            print(
+                f"[AuditLog] ActiveSubstance '{active_substance_id}' updated with same data by user '{user_id}'"
+            )
+            # Add Audit log with reason field
+            return active_substance
+
         # Validate strength unit if being updated
         if strength_unit_id:
             strength_unit = await self._validate_strength_unit(strength_unit_id)
